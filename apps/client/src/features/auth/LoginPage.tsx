@@ -366,6 +366,7 @@ export default function LoginPage() {
     document.title = `${mode === 'register' ? 'Đăng ký' : 'Đăng nhập'} | Online Examination`;
   }, [mode]);
   if (user?.role === 'STUDENT') return <Navigate to="/join" replace />;
+  if (user?.role === 'TEACHER') return <Navigate to="/teacher" replace />;
   function switchMode() {
     setNotice('');
     setSearchParams(mode === 'login' ? { mode: 'register' } : {});
