@@ -64,8 +64,13 @@ Phần auth do TV2 phác thảo để frontend dựng mock; TV1 có quyền sử
 
 ## Thống kê
 
-- Chỉ tính bài đã nộp. Thí sinh làm nhiều lần thì lấy bài điểm cao nhất.
+- `GET /exams/:id/results` và `GET /exams/:id/stats` chỉ dành cho giáo viên chủ kỳ thi; giáo viên khác nhận 404. Có thể gọi cả khi kỳ thi đang RUNNING.
+- `results` liệt kê mọi bài làm, kể cả IN_PROGRESS (`score`, `submittedAt` là null và luôn xếp cuối khi sắp theo điểm hoặc thời điểm nộp).
+- `stats` chỉ tính bài đã nộp. Thí sinh làm nhiều lần thì lấy bài điểm cao nhất; bằng điểm thì lấy bài làm nhanh hơn (`submittedAt - startedAt`). `average`, `median`, `highest`, `lowest`, `distribution`, `questions` và `leaderboard` đều tính trên các bài được chọn này (mỗi thí sinh một bài); `attemptCount` và `submittedCount` đếm mọi bài.
+- `distribution`: 10 khoảng theo % của `maxScore`, điểm tối đa nằm ở khoảng 90–100%.
+- `questions[].answeredCount` là số bài có trả lời câu đó; `correctRate` = số bài đúng hoàn toàn / `studentCount` (0 khi chưa có ai nộp), làm tròn 2 chữ số. Đúng/sai theo `gradeAttempt()`.
 - Bảng xếp hạng: top 10 theo điểm giảm dần, hòa điểm thì ai làm nhanh hơn xếp trên.
+- Các số liệu được đọc trong một transaction REPEATABLE READ nên khớp nhau dù có bài đang được nộp.
 
 ## Import Excel
 

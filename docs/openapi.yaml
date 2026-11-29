@@ -554,7 +554,10 @@ paths:
       tags: [exams]
       operationId: listExamResults
       summary: Kết quả mọi bài làm của kỳ thi
-      description: 'Role: TEACHER (chủ sở hữu). Mỗi dòng là một bài làm.'
+      description: >-
+        Role: TEACHER (chủ sở hữu). Mỗi dòng là một bài làm, kể cả bài
+        IN_PROGRESS (`score`, `submittedAt` null, luôn xếp cuối khi sắp theo
+        điểm hoặc thời điểm nộp).
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
@@ -598,7 +601,9 @@ paths:
       summary: Thống kê điểm, độ khó từng câu và bảng xếp hạng
       description: >-
         Role: TEACHER (chủ sở hữu). Chỉ tính bài đã nộp; thí sinh làm nhiều
-        lần thì lấy bài điểm cao nhất.
+        lần thì lấy bài điểm cao nhất (bằng điểm thì bài làm nhanh hơn).
+        `attemptCount`, `submittedCount` đếm mọi bài; các số liệu còn lại tính
+        trên một bài mỗi thí sinh.
       responses:
         '200':
           description: OK
