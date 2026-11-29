@@ -71,6 +71,15 @@ function toAttempt(row: PrismaAttempt): Attempt {
   };
 }
 
+// Lock the exam before reading the clock so a wait cannot make the deadline
+// check or the recorded start time stale.
+async function lockExam(
+  tx: Prisma.TransactionClient,
+  examId: string,
+): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM exams WHERE id = ${examId}::uuid FOR UPDATE /* realtime exam lock */`;
+}
+
 // Tạo đồng hồ kỳ thi với thời gian phản hồi hiện tại của server
 export function clock(exam: Exam): ExamClock {
   return {
@@ -157,6 +166,7 @@ export class RealtimeRepository {
   // Chuyển kỳ thi SCHEDULED có câu hỏi sang RUNNING trong một transaction
   async start(examId: string, principal: Principal): Promise<Exam> {
     return this.serializable(async (tx) => {
+      await lockExam(tx, examId);
       const current = await tx.exam.findUnique({
         where: { id: examId },
         include: { _count: { select: { questions: true } } },
@@ -195,6 +205,7 @@ export class RealtimeRepository {
     principal: Principal,
   ): Promise<Exam> {
     return this.serializable(async (tx) => {
+      await lockExam(tx, examId);
       const current = await tx.exam.findUnique({ where: { id: examId } });
       if (!current) throw new RealtimeError('NOT_FOUND', 'Exam not found');
       this.assertTeacher(toExam(current), principal);
@@ -292,8 +303,9 @@ export class RealtimeRepository {
         row.exam.endTime <= now
       )
         throw new RealtimeError('INVALID_STATE', 'Attempt is not active');
+      // Use the checked clock for the stored event, not the transaction-start default.
       const log = await tx.proctorLog.create({
-        data: { attemptId, type, clientAt },
+        data: { attemptId, type, clientAt, at: now },
       });
       return log.at.toISOString();
     });
