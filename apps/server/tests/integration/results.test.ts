@@ -127,6 +127,7 @@ describe.skipIf(!process.env.DATABASE_URL)('exam results and stats API', () => {
     picks: Record<number, string[]>,
     durationSec: number | null,
     id?: string,
+    exam = examId,
   ) {
     const startedAt = new Date(Date.now() - 500_000);
     const graded = gradeAttempt(
@@ -141,7 +142,7 @@ describe.skipIf(!process.env.DATABASE_URL)('exam results and stats API', () => {
     const row = await prisma.attempt.create({
       data: {
         id,
-        examId,
+        examId: exam,
         userId,
         startedAt,
         status: done ? 'SUBMITTED' : 'IN_PROGRESS',
@@ -157,7 +158,7 @@ describe.skipIf(!process.env.DATABASE_URL)('exam results and stats API', () => {
       await prisma.answer.create({
         data: {
           attemptId: row.id,
-          examId,
+          examId: exam,
           questionId,
           selectedOptions: {
             create: optionIds.map((optionId) => ({ optionId })),
@@ -355,6 +356,34 @@ describe.skipIf(!process.env.DATABASE_URL)('exam results and stats API', () => {
       { rank: 1, userId: ids.binh, name: 'Binh', score: 3, durationSec: 60 },
       { rank: 2, userId: ids.anh, name: 'Anh', score: 3, durationSec: 300 },
       { rank: 3, userId: ids.chi, name: 'Chi', score: 0, durationSec: 50 },
+    ]);
+  });
+
+  // Review #17: 1.4 s and 0.6 s both round to 1 s. Compared in seconds, the
+  // ids (chosen to sort the slower attempt first) decided the order.
+  it('ranks equal scores by the exact duration, not rounded seconds', async () => {
+    const tieExamId = await newExam();
+    const tail = randomUUID().slice(-12);
+    const right = { 0: q[0]!.correct };
+    await attempt(
+      ids.binh,
+      right,
+      1.4,
+      `00000000-0000-4000-8000-${tail}`,
+      tieExamId,
+    );
+    await attempt(
+      ids.chi,
+      right,
+      0.6,
+      `ffffffff-0000-4000-8000-${tail}`,
+      tieExamId,
+    );
+    const res = await request(teacher).get(`/api/v1/exams/${tieExamId}/stats`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.leaderboard).toEqual([
+      { rank: 1, userId: ids.chi, name: 'Chi', score: 1, durationSec: 1 },
+      { rank: 2, userId: ids.binh, name: 'Binh', score: 1, durationSec: 1 },
     ]);
   });
 

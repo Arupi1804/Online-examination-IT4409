@@ -75,65 +75,74 @@ export async function getExamStats(
   ownerId: string,
   examId: string,
 ) {
-  const { questions, attempts } = await prisma.$transaction(async (tx) => {
-    await assertOwnExam(tx, ownerId, examId);
-    const questions = await tx.examQuestion.findMany({
-      where: { examId },
-      orderBy: { orderIndex: 'asc' },
-      select: {
-        points: true,
-        question: {
-          select: {
-            id: true,
-            content: true,
-            options: { where: { isCorrect: true }, select: { id: true } },
+  const { questions, attemptCount, submittedCount, ranked, answers } =
+    await prisma.$transaction(async (tx) => {
+      await assertOwnExam(tx, ownerId, examId);
+      const questions = await tx.examQuestion.findMany({
+        where: { examId },
+        orderBy: { orderIndex: 'asc' },
+        select: {
+          points: true,
+          question: {
+            select: {
+              id: true,
+              content: true,
+              options: { where: { isCorrect: true }, select: { id: true } },
+            },
           },
         },
-      },
-    });
-    const attempts = await tx.attempt.findMany({
-      where: { examId },
-      select: {
-        id: true,
-        userId: true,
-        status: true,
-        score: true,
-        startedAt: true,
-        submittedAt: true,
-        user: { select: { name: true } },
-        answers: {
-          select: {
-            questionId: true,
-            selectedOptions: { select: { optionId: true } },
-          },
+      });
+      const attempts = await tx.attempt.findMany({
+        where: { examId },
+        select: {
+          id: true,
+          userId: true,
+          status: true,
+          score: true,
+          startedAt: true,
+          submittedAt: true,
+          user: { select: { name: true } },
         },
-      },
-    });
-    return { questions, attempts };
-  }, snapshot);
-
-  const submitted = attempts.flatMap((a) =>
-    a.status === 'IN_PROGRESS' || !a.submittedAt
-      ? []
-      : [
-          {
-            ...a,
-            score: hundredths(a.score?.toNumber() ?? 0),
-            durationSec: Math.round(
-              (a.submittedAt.getTime() - a.startedAt.getTime()) / 1000,
-            ),
-          },
-        ],
-  );
-  submitted.sort(
-    (a, b) =>
-      b.score - a.score ||
-      a.durationSec - b.durationSec ||
-      a.id.localeCompare(b.id),
-  );
-  const best = new Map<string, (typeof submitted)[number]>();
-  for (const a of submitted) if (!best.has(a.userId)) best.set(a.userId, a);
-  const ranked = [...best.values()];
+      });
+      const submitted = attempts.flatMap((a) =>
+        a.status === 'IN_PROGRESS' || !a.submittedAt
+          ? []
+          : [
+              {
+                ...a,
+                score: hundredths(a.score?.toNumber() ?? 0),
+                durationMs: a.submittedAt.getTime() - a.startedAt.getTime(),
+              },
+            ],
+      );
+      // Compared in milliseconds: rounding to seconds first made a slower
+      // student tie with a faster one (review #17).
+      submitted.sort(
+        (a, b) =>
+          b.score - a.score ||
+          a.durationMs - b.durationMs ||
+          a.id.localeCompare(b.id),
+      );
+      const best = new Map<string, (typeof submitted)[number]>();
+      for (const a of submitted) if (!best.has(a.userId)) best.set(a.userId, a);
+      const ranked = [...best.values()];
+      // Answers only for the chosen attempts, in the same snapshot.
+      const answers = await tx.answer.findMany({
+        where: { attemptId: { in: ranked.map((a) => a.id) } },
+        select: {
+          attemptId: true,
+          questionId: true,
+          selectedOptions: { select: { optionId: true } },
+        },
+      });
+      return {
+        questions,
+        attemptCount: attempts.length,
+        submittedCount: submitted.length,
+        ranked,
+        answers,
+      };
+    }, snapshot);
 
   const maxScore = questions.reduce(
     (s, q) => s + hundredths(q.points.toNumber()),
@@ -164,13 +173,17 @@ export async function getExamStats(
   // Same rule as grading: a question is correct only when fully correct.
   const answered = new Map<string, number>();
   const correct = new Map<string, number>();
-  for (const a of ranked) {
-    const selected = new Map(
-      a.answers.map((x) => [
-        x.questionId,
-        x.selectedOptions.map((s) => s.optionId),
-      ]),
+  const answersOf = new Map<string, Map<string, string[]>>();
+  for (const x of answers) {
+    const own = answersOf.get(x.attemptId) ?? new Map<string, string[]>();
+    own.set(
+      x.questionId,
+      x.selectedOptions.map((s) => s.optionId),
     );
+    answersOf.set(x.attemptId, own);
+  }
+  for (const a of ranked) {
+    const selected = answersOf.get(a.id) ?? new Map<string, string[]>();
     const graded = gradeAttempt(
       questions.map((q) => ({
         questionId: q.question.id,
@@ -190,8 +203,8 @@ export async function getExamStats(
   }
 
   return {
-    attemptCount: attempts.length,
-    submittedCount: submitted.length,
+    attemptCount,
+    submittedCount,
     studentCount: n,
     maxScore: maxScore / 100,
     average:
@@ -211,7 +224,7 @@ export async function getExamStats(
       userId: a.userId,
       name: a.user.name,
       score: a.score / 100,
-      durationSec: a.durationSec,
+      durationSec: Math.round(a.durationMs / 1000),
     })),
   };
 }
