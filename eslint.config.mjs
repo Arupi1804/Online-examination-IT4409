@@ -13,6 +13,8 @@ export default tseslint.config(
       '**/playwright-report/**',
       '**/test-results/**',
       '.cache/**',
+      '.corepack/**',
+      '.tmp/**',
       'tmp/**',
       'test-pnpm/**',
     ],

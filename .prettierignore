@@ -3,6 +3,8 @@ dist
 coverage
 pnpm-lock.yaml
 .cache
+.corepack
+.tmp
 playwright-report
 test-results
 *.sql
