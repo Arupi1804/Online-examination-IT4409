@@ -23,6 +23,7 @@ import { mountRealtime } from './modules/realtime/index.js';
 import { createQuestionsRouter } from './modules/questions/controllers/questions.controller.js';
 import { createExamsRouter } from './modules/exams/controllers/exams.controller.js';
 import { createAttemptsRouter } from './modules/attempts/controllers/attempts.controller.js';
+import { createResultsRouter } from './modules/results/controllers/results.controller.js';
 
 config({ path: findWorkspaceEnv(import.meta.url) ?? '.env' });
 const env = z
@@ -111,6 +112,7 @@ try {
       },
     ),
   );
+  apiRouter.use(createResultsRouter(prisma, sessions.requireRoles('TEACHER')));
   apiRouter.use(
     '/exams',
     createExamsRouter(prisma, {
