@@ -1,8 +1,27 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RealtimeRepository } from '../../src/modules/realtime/services/repository.js';
 import { waitForLockWait } from './lock-wait.js';
+
+it('rejects a student before starting a transaction', async () => {
+  const transaction = vi.fn();
+  const repository = new RealtimeRepository({
+    $transaction: transaction,
+  } as unknown as PrismaClient);
+  const student = {
+    userId: randomUUID(),
+    role: 'STUDENT' as const,
+    sid: 'student',
+  };
+  await expect(repository.start(randomUUID(), student)).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+  await expect(
+    repository.extend(randomUUID(), 30, student),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(transaction).not.toHaveBeenCalled();
+});
 
 describe.skipIf(!process.env.AUTH_DATABASE_URL)(
   'Realtime exam clock after a row lock',
@@ -151,5 +170,51 @@ describe.skipIf(!process.env.AUTH_DATABASE_URL)(
           .endTime,
       ).toEqual(originalEndTime);
     }, 15_000);
+
+    it.each(['SCHEDULED', 'RUNNING'] as const)(
+      'does not wait for an exam lock held by another teacher during %s',
+      async (status) => {
+        const examId = await createExam(status);
+        const otherTeacher = { ...teacher, userId: randomUUID() };
+        let unlock!: () => void;
+        const unlocked = new Promise<void>((resolve) => (unlock = resolve));
+        let locked!: () => void;
+        const lockHeld = new Promise<void>((resolve) => (locked = resolve));
+        const holder = prisma.$transaction(
+          async (tx) => {
+            await tx.$queryRaw`SELECT id FROM exams WHERE id = ${examId}::uuid FOR UPDATE`;
+            locked();
+            await unlocked;
+          },
+          { timeout: 15_000 },
+        );
+        await lockHeld;
+        let timer!: ReturnType<typeof setTimeout>;
+        try {
+          const operation =
+            status === 'SCHEDULED'
+              ? repository.start(examId, otherTeacher)
+              : repository.extend(examId, 30, otherTeacher);
+          const outcome = await Promise.race([
+            operation.then(
+              () => null,
+              (error: unknown) => error,
+            ),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error('Non-owner waited for the exam lock')),
+                2_000,
+              );
+            }),
+          ]);
+          expect(outcome).toMatchObject({ code: 'FORBIDDEN' });
+        } finally {
+          clearTimeout(timer);
+          unlock();
+          await holder;
+        }
+      },
+      15_000,
+    );
   },
 );
