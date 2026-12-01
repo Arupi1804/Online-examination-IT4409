@@ -5,12 +5,19 @@ import JoinRoomPage from '@/features/student/room/JoinRoomPage';
 import WaitingRoomPage from '@/features/student/waiting-room/WaitingRoomPage';
 import ExamPage from '@/features/student/take-exam/ExamPage';
 import ResultsPage from '@/features/student/results/ResultsPage';
+import TeacherLayout from '@/features/teacher/TeacherLayout';
+import TeacherDashboard from '@/features/teacher/TeacherDashboard';
 
 export default function AppRoutes() {
   return (
     <Routes>
       {/* Auth - không cần layout */}
       <Route path="/login" element={<LoginPage />} />
+
+      <Route element={<TeacherLayout />}>
+        <Route path="/teacher" element={<TeacherDashboard />} />
+        <Route path="/teacher/*" element={<TeacherDashboard />} />
+      </Route>
 
       {/* Student pages - dùng chung StudentLayout */}
       <Route element={<StudentLayout />}>
