@@ -11,3 +11,5 @@ export const ListResultsQuery = z.object({
   status: AttemptStatus.optional(),
 });
 export type ListResultsQuery = z.infer<typeof ListResultsQuery>;
+
+export const ExportQuery = z.object({ format: z.enum(['xlsx', 'pdf']) });

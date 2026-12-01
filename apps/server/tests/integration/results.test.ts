@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { config } from 'dotenv';
+import ExcelJS from 'exceljs';
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { createClient } from 'redis';
@@ -407,5 +408,75 @@ describe.skipIf(!process.env.DATABASE_URL)('exam results and stats API', () => {
       res.body.data.distribution.every((d: { count: number }) => d.count === 0),
     ).toBe(true);
     expect(res.body.data.questions).toHaveLength(3);
+  });
+
+  it('exports the results as .xlsx and .pdf for the exam teacher only', async () => {
+    const url = (format: string) =>
+      `/api/v1/exams/${examId}/export?format=${format}`;
+    const download = (format: string) =>
+      request(teacher)
+        .get(url(format))
+        .buffer(true)
+        .parse((res, done) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => done(null, Buffer.concat(chunks)));
+        });
+
+    const xlsx = await download('xlsx');
+    expect(xlsx.status).toBe(200);
+    expect(xlsx.headers['content-type']).toContain('spreadsheetml.sheet');
+    expect(xlsx.headers['content-disposition']).toMatch(
+      /^attachment; filename="bang-diem-[A-HJ-NP-Z2-9]{6}\.xlsx"$/,
+    );
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(xlsx.body as Buffer);
+    const sheet = book.worksheets[0]!;
+    const values = (n: number) =>
+      (sheet.getRow(n).values as unknown[]).slice(1);
+    expect(values(1)).toEqual([
+      'STT',
+      'Họ tên',
+      'Email',
+      'Trạng thái',
+      'Điểm',
+      'Điểm tối đa',
+      'Số câu đã trả lời',
+      'Số vi phạm',
+      'Bắt đầu',
+      'Nộp lúc',
+    ]);
+    // Header + all 5 attempts: score desc, equal scores by name (Anh before
+    // Binh), the attempt in progress last.
+    expect(sheet.actualRowCount).toBe(6);
+    expect(values(2).slice(0, 6)).toEqual([
+      1,
+      'Anh',
+      expect.any(String),
+      'Đã nộp',
+      3,
+      4,
+    ]);
+    expect(values(6).slice(1, 4)).toEqual([
+      'Dung',
+      expect.any(String),
+      'Đang làm',
+    ]);
+
+    const pdf = await download('pdf');
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers['content-type']).toBe('application/pdf');
+    const bytes = (pdf.body as Buffer).toString('latin1');
+    expect(bytes.startsWith('%PDF-')).toBe(true);
+    // The Vietnamese-capable font is embedded, not a built-in PDF font.
+    expect(bytes).toContain('DejaVuSans');
+
+    for (const format of ['', 'csv']) {
+      expect((await request(teacher).get(url(format))).status).toBe(400);
+    }
+    const other = appAs({ id: ids.otherTeacher, role: 'TEACHER' });
+    expect((await request(other).get(url('xlsx'))).status).toBe(404);
+    const student = appAs({ id: ids.anh, role: 'STUDENT' });
+    expect((await request(student).get(url('pdf'))).status).toBe(403);
   });
 });
