@@ -6,62 +6,7 @@ import {
   type Exam,
   type StudentUpdate,
 } from './teacher-service';
-
-type State = {
-  connection: 'connecting' | 'connected' | 'reconnecting' | 'error';
-  students: Record<string, StudentUpdate>;
-  endTime: string | null;
-  offset: number;
-  error: string;
-};
-type Action =
-  | { type: 'connection'; value: State['connection'] }
-  | {
-      type: 'state';
-      students: StudentUpdate[];
-      endTime: string | null;
-      serverTime?: string;
-    }
-  | { type: 'student'; value: StudentUpdate }
-  | { type: 'clock'; endTime: string | null; serverTime?: string }
-  | { type: 'error'; value: string };
-const initial: State = {
-  connection: 'connecting',
-  students: {},
-  endTime: null,
-  offset: 0,
-  error: '',
-};
-function reducer(state: State, action: Action): State {
-  if (action.type === 'connection')
-    return { ...state, connection: action.value };
-  if (action.type === 'error')
-    return { ...state, error: action.value, connection: 'error' };
-  if (action.type === 'state') {
-    const students = { ...state.students };
-    for (const s of action.students) students[s.attemptId] = s;
-    return {
-      ...state,
-      students,
-      endTime: action.endTime,
-      offset: action.serverTime
-        ? Date.parse(action.serverTime) - performance.now()
-        : state.offset,
-    };
-  }
-  if (action.type === 'student')
-    return {
-      ...state,
-      students: { ...state.students, [action.value.attemptId]: action.value },
-    };
-  return {
-    ...state,
-    endTime: action.endTime,
-    offset: action.serverTime
-      ? Date.parse(action.serverTime) - performance.now()
-      : state.offset,
-  };
-}
+import { initialMonitorState, monitorReducer } from './monitor-state';
 export function serverRemainingMs(
   endTime: string | null,
   offset: number,
@@ -70,9 +15,14 @@ export function serverRemainingMs(
   return endTime ? Math.max(0, Date.parse(endTime) - (now + offset)) : 0;
 }
 export function useExamMonitor(exam: Exam | null) {
-  const [state, dispatch] = useReducer(reducer, initial);
+  const [state, dispatch] = useReducer(monitorReducer, initialMonitorState);
   const socketRef = useRef<Socket | null>(null);
   useEffect(() => {
+    dispatch({
+      type: 'room:reset',
+      roomId: exam?.id ?? null,
+      endTime: exam?.endTime ?? null,
+    });
     if (!exam || !['SCHEDULED', 'RUNNING'].includes(exam.status)) return;
     if (teacherService.isMock) {
       const serverTime = new Date().toISOString();
@@ -117,9 +67,10 @@ export function useExamMonitor(exam: Exam | null) {
           status: 'IN_PROGRESS',
         },
       ];
-      dispatch({ type: 'connection', value: 'connected' });
+      dispatch({ type: 'connection', roomId: exam.id, value: 'connected' });
       dispatch({
         type: 'state',
+        roomId: exam.id,
         students: sample,
         endTime: exam.endTime,
         serverTime,
@@ -130,6 +81,7 @@ export function useExamMonitor(exam: Exam | null) {
           if (s.online && s.status === 'IN_PROGRESS')
             dispatch({
               type: 'student',
+              roomId: exam.id,
               value: {
                 ...s,
                 lastHeartbeat: at,
@@ -154,7 +106,7 @@ export function useExamMonitor(exam: Exam | null) {
     );
     socketRef.current = socket;
     const join = () => {
-      dispatch({ type: 'connection', value: 'connecting' });
+      dispatch({ type: 'connection', roomId: exam.id, value: 'connecting' });
       socket
         .timeout(8000)
         .emit(
@@ -164,6 +116,7 @@ export function useExamMonitor(exam: Exam | null) {
             if (err) {
               dispatch({
                 type: 'error',
+                roomId: exam.id,
                 value: 'Không thể đồng bộ phòng thi. Đang thử kết nối lại…',
               });
               return;
@@ -180,13 +133,19 @@ export function useExamMonitor(exam: Exam | null) {
             if (!ack?.ok) {
               dispatch({
                 type: 'error',
+                roomId: exam.id,
                 value: ack?.error?.code || 'Không thể vào phòng thi',
               });
               return;
             }
-            dispatch({ type: 'connection', value: 'connected' });
+            dispatch({
+              type: 'connection',
+              roomId: exam.id,
+              value: 'connected',
+            });
             dispatch({
               type: 'state',
+              roomId: exam.id,
               students: ack.data?.monitor || [],
               endTime: ack.data?.endTime || exam.endTime,
               serverTime: ack.data?.serverTime,
@@ -196,10 +155,10 @@ export function useExamMonitor(exam: Exam | null) {
     };
     socket.on('connect', join);
     socket.on('disconnect', () =>
-      dispatch({ type: 'connection', value: 'reconnecting' }),
+      dispatch({ type: 'connection', roomId: exam.id, value: 'reconnecting' }),
     );
     socket.on('connect_error', () =>
-      dispatch({ type: 'connection', value: 'reconnecting' }),
+      dispatch({ type: 'connection', roomId: exam.id, value: 'reconnecting' }),
     );
     socket.on(
       'room:state',
@@ -210,13 +169,14 @@ export function useExamMonitor(exam: Exam | null) {
       }) =>
         dispatch({
           type: 'state',
+          roomId: exam.id,
           students: p.monitor || [],
           endTime: p.endTime || exam.endTime,
           serverTime: p.serverTime,
         }),
     );
     socket.on('monitor:student_update', (p: StudentUpdate) =>
-      dispatch({ type: 'student', value: p }),
+      dispatch({ type: 'student', roomId: exam.id, value: p }),
     );
     for (const event of [
       'timer:sync',
@@ -227,6 +187,7 @@ export function useExamMonitor(exam: Exam | null) {
       socket.on(event, (p: { endTime?: string | null; serverTime?: string }) =>
         dispatch({
           type: 'clock',
+          roomId: exam.id,
           endTime: p.endTime || null,
           serverTime: p.serverTime,
         }),
@@ -263,7 +224,14 @@ export function useExamMonitor(exam: Exam | null) {
   }
   return {
     ...state,
-    students: Object.values(state.students),
+    synced:
+      state.roomId === exam?.id &&
+      state.synchronized &&
+      state.connection === 'connected',
+    students:
+      state.roomId === exam?.id && state.synchronized
+        ? Object.values(state.students)
+        : [],
     start: (examId: string) => {
       if (teacherService.isMock) {
         const endTime = new Date(
@@ -272,6 +240,7 @@ export function useExamMonitor(exam: Exam | null) {
         teacherService.mockStartExam(examId, endTime);
         dispatch({
           type: 'clock',
+          roomId: exam!.id,
           endTime,
           serverTime: new Date().toISOString(),
         });
@@ -288,6 +257,7 @@ export function useExamMonitor(exam: Exam | null) {
         teacherService.mockExtendExam(examId, endTime);
         dispatch({
           type: 'clock',
+          roomId: exam!.id,
           endTime,
           serverTime: new Date().toISOString(),
         });
@@ -301,6 +271,7 @@ export function useExamMonitor(exam: Exam | null) {
         if (student)
           dispatch({
             type: 'student',
+            roomId: exam!.id,
             value: { ...student, status: 'SUBMITTED' },
           });
         return Promise.resolve();

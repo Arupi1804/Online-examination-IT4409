@@ -397,9 +397,17 @@ export const teacherService = {
   async examQuestions(id: string) {
     if (mock) return db().selected[id] || [];
     const result = await apiFetch<{
-      data: { questions: { questionId: string; points: number }[] };
+      data: {
+        questions: {
+          points: number;
+          question: { id: string };
+        }[];
+      };
     }>(`/api/v1/exams/${id}`);
-    return result.data.questions;
+    return result.data.questions.map(({ question, points }) => ({
+      questionId: question.id,
+      points,
+    }));
   },
   async results(id: string): Promise<AttemptSummary[]> {
     if (!mock)

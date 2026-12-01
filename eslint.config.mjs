@@ -15,6 +15,7 @@ export default tseslint.config(
       '.cache/**',
       '.corepack/**',
       '.tmp/**',
+      '.playwright-browsers/**',
       'tmp/**',
       'test-pnpm/**',
     ],

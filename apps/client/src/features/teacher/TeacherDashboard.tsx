@@ -335,7 +335,7 @@ function QuestionForm({
           <Button type="button" variant="outline" onClick={onClose}>
             Hủy
           </Button>
-          <Button>Lưu câu hỏi</Button>
+          <Button type="submit">Lưu câu hỏi</Button>
         </div>
       </form>
     </div>
@@ -862,7 +862,7 @@ export default function TeacherDashboard() {
                 </div>
                 {selectedExam.status === 'SCHEDULED' && (
                   <Button
-                    disabled={monitor.connection !== 'connected'}
+                    disabled={!monitor.synced}
                     onClick={() =>
                       monitor
                         .start(selectedExam.id)
@@ -880,7 +880,7 @@ export default function TeacherDashboard() {
                 {selectedExam.status === 'RUNNING' && (
                   <Button
                     variant="outline"
-                    disabled={monitor.connection !== 'connected'}
+                    disabled={!monitor.synced}
                     onClick={() =>
                       monitor
                         .extend(selectedExam.id, 300)
@@ -989,8 +989,7 @@ export default function TeacherDashboard() {
                               size="sm"
                               variant="destructive"
                               disabled={
-                                monitor.connection !== 'connected' ||
-                                s.status !== 'IN_PROGRESS'
+                                !monitor.synced || s.status !== 'IN_PROGRESS'
                               }
                               onClick={() => {
                                 if (confirm('Buộc nộp bài cho thí sinh này?'))
@@ -1451,7 +1450,11 @@ function ExamForm({
     });
   }
   return (
-    <div className="fixed inset-0 z-30 grid place-items-center bg-slate-950/40 p-4">
+    <div
+      className="fixed inset-0 z-30 grid place-items-center bg-slate-950/40 p-4"
+      role="dialog"
+      aria-modal="true"
+    >
       <form
         onSubmit={submit}
         className="max-h-[92svh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
@@ -1580,7 +1583,7 @@ function ExamForm({
           <Button variant="outline" type="button" onClick={onClose}>
             Hủy
           </Button>
-          <Button>Lưu bản nháp</Button>
+          <Button type="submit">Lưu bản nháp</Button>
         </div>
       </form>
     </div>
