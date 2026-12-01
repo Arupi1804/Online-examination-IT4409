@@ -182,7 +182,7 @@ export function connectAttempt(paper: AttemptPaper, callbacks: ExamCallbacks) {
           if (!active || generation !== requestGeneration) return;
           heartbeatPending = false;
           if (error) {
-            callbacks.onDisconnect?.();
+            callbacks.onHeartbeatTimeout?.();
             callbacks.onConnection(false);
             callbacks.onError(new ExamError('REALTIME_TIMEOUT'));
             recover(requestGeneration);
@@ -199,6 +199,7 @@ export function connectAttempt(paper: AttemptPaper, callbacks: ExamCallbacks) {
             else businessError(parsed.data.error.code);
             return;
           }
+          callbacks.onHeartbeatConfirmed?.();
           if (lastClock)
             acceptClock(
               {

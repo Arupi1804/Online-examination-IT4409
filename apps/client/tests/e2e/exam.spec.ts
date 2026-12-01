@@ -41,6 +41,8 @@ let resultHttpError: number;
 let resultRequests: number;
 let violationAckMode: 'ok' | 'silent' | 'error';
 let skipHeartbeatAck: boolean;
+let holdHeartbeatAcks: boolean;
+let pendingHeartbeatAcks: ((response?: unknown) => void)[];
 
 function clock(status = 'RUNNING') {
   return {
@@ -97,10 +99,16 @@ test.beforeAll(async () => {
         skipHeartbeatAck = false;
         return;
       }
-      ack({
-        ok: true,
-        data: { serverTime: new Date(Date.now() + offset).toISOString() },
-      });
+      const respond = (
+        response: unknown = {
+          ok: true,
+          data: { serverTime: new Date(Date.now() + offset).toISOString() },
+        },
+      ) => {
+        if (socket.connected) ack(response);
+      };
+      if (holdHeartbeatAcks) pendingHeartbeatAcks.push(respond);
+      else respond();
     });
     socket.on('proctor:violation', (payload, ack) => {
       expect(Object.keys(payload).sort()).toEqual([
@@ -159,6 +167,8 @@ test.beforeEach(async ({ page }) => {
   resultRequests = 0;
   violationAckMode = 'ok';
   skipHeartbeatAck = false;
+  holdHeartbeatAcks = false;
+  pendingHeartbeatAcks = [];
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/v1/auth/me') {
@@ -791,6 +801,73 @@ test('a missing heartbeat ACK records one interruption and sends it after a fres
   await expect(
     page.getByText(/1 sự kiện, 1 đã được máy chủ xác nhận/),
   ).toBeVisible();
+  expect(starts).toBe(1);
+  expect(submits).toBe(0);
+});
+
+test('rejoins and rejected heartbeat ACKs do not rearm interruption logging until a successful heartbeat ACK', async ({
+  page,
+}) => {
+  // Exercise the real 8-second ACK timeout and 10-second heartbeat interval.
+  test.setTimeout(75000);
+  holdHeartbeatAcks = true;
+  await openExam(page);
+  const socketIds = [...io.of(WS_NAMESPACE).sockets.keys()];
+  expect(socketIds).toHaveLength(1);
+
+  // Rejoin succeeds repeatedly over the same transport while heartbeat ACKs
+  // remain missing. This must remain one interruption, not one per rejoin.
+  await expect
+    .poll(() => rejoinCalls.length, { timeout: 22000 })
+    .toBeGreaterThanOrEqual(3);
+  await expect
+    .poll(() => pendingHeartbeatAcks.length)
+    .toBeGreaterThanOrEqual(3);
+  await page.getByRole('radio', { name: 'GET', exact: true }).check();
+  await saved(page);
+  expect(
+    violations.filter((event) => event.type === 'DISCONNECT'),
+  ).toHaveLength(1);
+  expect([...io.of(WS_NAMESPACE).sockets.keys()]).toEqual(socketIds);
+
+  // A business-error ACK proves a response arrived, but it is not a successful
+  // heartbeat confirmation and must not permit another interruption log.
+  pendingHeartbeatAcks.at(-1)!({
+    ok: false,
+    error: { code: 'RATE_LIMITED', message: 'Fixture' },
+  });
+  await expect
+    .poll(() => rejoinCalls.length, { timeout: 22000 })
+    .toBeGreaterThanOrEqual(4);
+  await expect
+    .poll(() => pendingHeartbeatAcks.length)
+    .toBeGreaterThanOrEqual(5);
+  await page.getByRole('radio', { name: 'POST', exact: true }).check();
+  await saved(page);
+  expect(
+    violations.filter((event) => event.type === 'DISCONNECT'),
+  ).toHaveLength(1);
+  await expect(
+    page.getByText(/1 sự kiện, 1 đã được máy chủ xác nhận/),
+  ).toBeVisible();
+
+  // Only this valid, successful heartbeat ACK closes the missing-ACK episode.
+  // Missing the following ACK may then produce exactly one new episode.
+  pendingHeartbeatAcks.at(-1)!();
+  await expect
+    .poll(() => rejoinCalls.length, { timeout: 22000 })
+    .toBeGreaterThanOrEqual(5);
+  await expect
+    .poll(() => pendingHeartbeatAcks.length)
+    .toBeGreaterThanOrEqual(7);
+  await expect(
+    page.getByText(/2 sự kiện, 2 đã được máy chủ xác nhận/),
+  ).toBeVisible();
+  expect(
+    violations.filter((event) => event.type === 'DISCONNECT'),
+  ).toHaveLength(2);
+  expect([...io.of(WS_NAMESPACE).sockets.keys()]).toEqual(socketIds);
+  expect(answers.get(qid(1))?.selectedOptionIds).toEqual([oid(12)]);
   expect(starts).toBe(1);
   expect(submits).toBe(0);
 });

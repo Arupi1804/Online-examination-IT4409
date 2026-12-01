@@ -139,6 +139,10 @@ Nguồn: [exam.spec.ts](e2e/exam.spec.ts) và
   đáp án vẫn chọn/lưu được và không tự nộp bài.
 - Browser offline: trong lúc mất mạng chưa gửi `DISCONNECT`; khi rejoin
   thành công, gửi đúng một log cho đợt gián đoạn và tiếp tục lưu đáp án.
+- Heartbeat timeout liên tiếp trong khi cùng socket vẫn kết nối và rejoin
+  thành công: chỉ ghi một `DISCONNECT`, vẫn lưu được đáp án. ACK heartbeat
+  báo lỗi chưa kết thúc đợt mất ACK; chỉ ACK hợp lệ với `ok: true` mới cho
+  phép một timeout sau đó được ghi thành đợt mới.
 - Mất socket trong khi browser vẫn online: chờ rejoin trước khi gửi log.
   ACK bị mất không khiến log cũ bị phát lại; một đợt mất socket mới có
   timestamp và log riêng.

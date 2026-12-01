@@ -84,6 +84,9 @@ export function useExamSession(loaded: LoadedAttempt, userId: string) {
       return;
     }
     let active = true;
+    // Keep the missing-ACK episode across reconnects/rejoins of this attempt.
+    // Only a successful heartbeat confirmation can arm the next episode.
+    let heartbeatAckMissing = false;
     terminal.current = false;
     const controller = new AnswerAutosaver({
       paper,
@@ -178,6 +181,14 @@ export function useExamSession(loaded: LoadedAttempt, userId: string) {
         onClock: syncClock,
         onSubmitted: finish,
         onDisconnect: recordDisconnect,
+        onHeartbeatTimeout() {
+          if (!active || heartbeatAckMissing) return;
+          heartbeatAckMissing = true;
+          recordDisconnect();
+        },
+        onHeartbeatConfirmed() {
+          if (active) heartbeatAckMissing = false;
+        },
         onConnection(value) {
           if (active) {
             const ready = value;

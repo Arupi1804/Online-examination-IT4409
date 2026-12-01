@@ -144,6 +144,12 @@ chờ, không gửi log trễ. Log đã gửi nhưng chưa rõ ACK không đư�
 Nhật ký cục bộ mất khi reload/đóng trang; trạng thái online/offline chính
 thức vẫn do #3 xác định từ heartbeat với ngưỡng 30 giây theo contract Redis.
 
+Timeout heartbeat vẫn kích hoạt rejoin để đồng bộ lại bài. Các timeout liên
+tiếp chỉ tạo một sự kiện gián đoạn cho đến khi nhận ACK heartbeat hợp lệ với
+`ok: true`. Rejoin thành công và ACK heartbeat báo lỗi không mở lại quyền ghi
+thêm log mất ACK. Cờ gộp này được giữ qua cả thao tác kết nối lại; chỉ một
+heartbeat được xác nhận thành công mới bắt đầu chu kỳ theo dõi tiếp theo.
+
 Nút **Vào toàn màn hình** dùng Fullscreen API từ thao tác trực tiếp của người
 dùng. Không ghi thoát fullscreen trước khi thực sự vào fullscreen; trình
 duyệt không hỗ trợ/từ chối sẽ có thông báo và vẫn cho làm bài. Giám sát dừng

@@ -136,6 +136,8 @@ export interface ExamCallbacks {
   onSubmitted(submission: Submission): void;
   onConnection(connected: boolean): void;
   onDisconnect?(): void;
+  onHeartbeatTimeout?(): void;
+  onHeartbeatConfirmed?(): void;
   onError(error: unknown): void;
 }
 export interface ExamService {
