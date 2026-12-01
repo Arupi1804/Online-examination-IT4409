@@ -194,9 +194,11 @@ paths:
         Role: TEACHER. File .xlsx, tối đa 2 MB và 500 dòng, sheet đầu tiên,
         dòng 1 là tiêu đề với các cột: `type` (SINGLE | MULTIPLE | TRUE_FALSE),
         `content`, `explanation` (tùy chọn), `optionA` … `optionF`, `correct`
-        (chữ cái đáp án đúng, cách nhau bằng dấu phẩy, ví dụ `A,C`). Import
-        theo kiểu tất cả hoặc không: chỉ cần một dòng sai thì không tạo câu
-        nào và trả 400 kèm danh sách lỗi theo dòng.
+        (chữ cái đáp án đúng, cách nhau bằng dấu phẩy, ví dụ `A,C`). Tên cột
+        không phân biệt hoa thường, dòng trống bị bỏ qua. Import theo kiểu tất
+        cả hoặc không: chỉ cần một dòng sai thì không tạo câu nào và trả 400
+        kèm danh sách lỗi theo dòng. Lỗi của cả file (thiếu file, không phải
+        .xlsx, quá 2 MB, thiếu cột, quá 500 câu) có `field = file`.
       requestBody:
         required: true
         content:
@@ -628,7 +630,10 @@ paths:
       tags: [exams]
       operationId: exportExamResults
       summary: Xuất bảng điểm ra Excel hoặc PDF
-      description: 'Role: TEACHER (chủ sở hữu).'
+      description: >-
+        Role: TEACHER (chủ sở hữu). Một dòng mỗi bài làm, sắp theo điểm giảm
+        dần (bằng điểm theo tên, bài chưa có điểm ở cuối); thời gian theo giờ
+        Việt Nam. Tên file `bang-diem-<roomCode>.<format>`.
       parameters:
         - name: format
           in: query
