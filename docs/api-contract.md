@@ -77,7 +77,7 @@ Phần auth do TV2 phác thảo để frontend dựng mock; TV1 có quyền sử
 - Định dạng cột mô tả trong `openapi.yaml` (`POST /questions/import`). Import tất cả hoặc không: một dòng lỗi thì không tạo câu nào, trả danh sách lỗi theo số dòng.
 - Tên cột không phân biệt hoa thường; bắt buộc có `type`, `content`, `optionA`, `optionB`, `correct`. Dòng trống bị bỏ qua. Ô số được đọc thành chữ.
 - Mỗi dòng được kiểm tra bằng `QuestionInput` (như khi tạo câu hỏi thủ công). Lỗi trả `details[].field = rows[<số dòng Excel>].<cột>`; lỗi số đáp án đúng hoặc chữ cái trong `correct` không có lựa chọn tương ứng báo ở cột `correct`, thiếu lựa chọn báo ở `options`.
-- Lỗi của cả file (không có file, không phải .xlsx, quá 2 MB, thiếu cột, không có câu nào, quá 500 câu) trả 400 với `field = file`.
+- Lỗi của cả file (không có file, không phải .xlsx, quá 2 MB, giải nén ra quá 10 MB, thiếu cột, trùng cột kể cả khác hoa thường, không có câu nào, quá 500 câu) trả 400 với `field = file`. Qua nginx, body quá 3 MB bị chặn trước với 413 cùng dạng lỗi JSON.
 
 ## Export
 

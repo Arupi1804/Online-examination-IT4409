@@ -247,7 +247,32 @@ describe.skipIf(!process.env.DATABASE_URL)('question import API', () => {
       ),
       'Missing column correct',
     );
+    await expectFileError(
+      await upload(
+        await workbook(
+          [row('SINGLE', 'Trùng cột', ['A', 'B'], 'A').concat('C')],
+          [...HEADER, 'OptionA'],
+        ),
+      ),
+      'Duplicate column optionA',
+    );
     await expectFileError(await upload(await workbook([])), 'no questions');
+    // A valid first sheet plus a hidden one that unpacks to ~13 MB from a
+    // few KB: refused before exceljs loads it.
+    const bomb = new ExcelJS.Workbook();
+    bomb
+      .addWorksheet('Câu hỏi')
+      .addRows([HEADER, row('SINGLE', 'Hợp lệ', ['A', 'B'], 'A')]);
+    const filler = bomb.addWorksheet('Phụ');
+    for (let i = 0; i < 400; i++) {
+      filler.addRow([`${i}`.padEnd(32_000, 'x')]);
+    }
+    const bombFile = Buffer.from(await bomb.xlsx.writeBuffer());
+    expect(bombFile.length).toBeLessThan(200 * 1024);
+    await expectFileError(
+      await upload(bombFile),
+      'Unpacked file is over 10 MB',
+    );
     const tooMany = Array.from({ length: 501 }, (_, i) =>
       row('SINGLE', `Câu ${i}`, ['A', 'B'], 'A'),
     );

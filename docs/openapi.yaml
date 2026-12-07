@@ -198,7 +198,8 @@ paths:
         không phân biệt hoa thường, dòng trống bị bỏ qua. Import theo kiểu tất
         cả hoặc không: chỉ cần một dòng sai thì không tạo câu nào và trả 400
         kèm danh sách lỗi theo dòng. Lỗi của cả file (thiếu file, không phải
-        .xlsx, quá 2 MB, thiếu cột, quá 500 câu) có `field = file`.
+        .xlsx, quá 2 MB, giải nén ra quá 10 MB, thiếu cột, trùng cột, quá 500
+        câu) có `field = file`.
       requestBody:
         required: true
         content:
@@ -242,6 +243,14 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '413':
+          description: >-
+            Chỉ khi đi qua nginx: body quá 3 MB bị chặn trước khi tới API,
+            `VALIDATION_FAILED` với `field = file`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /questions/{questionId}:
     parameters:
       - $ref: '#/components/parameters/QuestionId'
