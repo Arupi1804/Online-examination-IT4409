@@ -61,6 +61,33 @@ export async function listExamResults(
   }, snapshot);
 }
 
+/** Every attempt for the export file, best score first, in one snapshot. */
+export async function loadExportRows(
+  prisma: PrismaClient,
+  ownerId: string,
+  examId: string,
+) {
+  return prisma.$transaction(async (tx) => {
+    const exam = await tx.exam.findFirst({
+      where: { id: examId, ownerId },
+      select: { title: true, roomCode: true },
+    });
+    if (!exam) {
+      throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Exam not found');
+    }
+    const rows = await tx.attempt.findMany({
+      where: { examId },
+      include: summaryInclude,
+      orderBy: [
+        orderBy['score:desc'],
+        { user: { name: 'asc' } },
+        { id: 'asc' },
+      ],
+    });
+    return { exam, rows: rows.map(toAttemptSummary) };
+  }, snapshot);
+}
+
 const hundredths = (n: number) => Math.round(n * 100);
 const rate = (part: number, whole: number) =>
   whole === 0 ? 0 : Math.round((part / whole) * 100) / 100;
