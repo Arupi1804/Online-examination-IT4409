@@ -71,6 +71,20 @@ function toAttempt(row: PrismaAttempt): Attempt {
   };
 }
 
+// Lock the exam before reading the clock so a wait cannot make the deadline
+// check or the recorded start time stale.
+async function lockExam(
+  tx: Prisma.TransactionClient,
+  examId: string,
+  ownerId: string,
+): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM exams
+    WHERE id = ${examId}::uuid AND owner_id = ${ownerId}::uuid
+    FOR UPDATE /* realtime exam lock */`;
+  return rows.length > 0;
+}
+
 // Tạo đồng hồ kỳ thi với thời gian phản hồi hiện tại của server
 export function clock(exam: Exam): ExamClock {
   return {
@@ -156,12 +170,17 @@ export class RealtimeRepository {
 
   // Chuyển kỳ thi SCHEDULED có câu hỏi sang RUNNING trong một transaction
   async start(examId: string, principal: Principal): Promise<Exam> {
+    if (principal.role !== 'TEACHER')
+      throw new RealtimeError('FORBIDDEN', 'Teacher does not own exam');
     return this.serializable(async (tx) => {
+      const locked = await lockExam(tx, examId, principal.userId);
       const current = await tx.exam.findUnique({
         where: { id: examId },
         include: { _count: { select: { questions: true } } },
       });
       if (!current) throw new RealtimeError('NOT_FOUND', 'Exam not found');
+      if (!locked)
+        throw new RealtimeError('FORBIDDEN', 'Teacher does not own exam');
       this.assertTeacher(toExam(current), principal);
       if (current.status !== 'SCHEDULED' || current._count.questions === 0)
         throw new RealtimeError('INVALID_STATE', 'Exam cannot be started');
@@ -194,9 +213,14 @@ export class RealtimeRepository {
     seconds: number,
     principal: Principal,
   ): Promise<Exam> {
+    if (principal.role !== 'TEACHER')
+      throw new RealtimeError('FORBIDDEN', 'Teacher does not own exam');
     return this.serializable(async (tx) => {
+      const locked = await lockExam(tx, examId, principal.userId);
       const current = await tx.exam.findUnique({ where: { id: examId } });
       if (!current) throw new RealtimeError('NOT_FOUND', 'Exam not found');
+      if (!locked)
+        throw new RealtimeError('FORBIDDEN', 'Teacher does not own exam');
       this.assertTeacher(toExam(current), principal);
       // Giờ DB quyết định kỳ thi còn được gia hạn hay không
       const now = await databaseNow(tx);
@@ -292,8 +316,9 @@ export class RealtimeRepository {
         row.exam.endTime <= now
       )
         throw new RealtimeError('INVALID_STATE', 'Attempt is not active');
+      // Use the checked clock for the stored event, not the transaction-start default.
       const log = await tx.proctorLog.create({
-        data: { attemptId, type, clientAt },
+        data: { attemptId, type, clientAt, at: now },
       });
       return log.at.toISOString();
     });
