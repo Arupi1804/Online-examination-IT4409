@@ -17,7 +17,7 @@ docker compose exec -T postgres psql -U online_exam -d online_exam -v ON_ERROR_S
 
 `apps/server/prisma/schema.prisma` phản chiếu các file SQL để dùng Prisma Client; chưa dùng Prisma Migrate. Sau khi thêm file SQL, cập nhật `schema.prisma` rồi chạy `pnpm --filter @online-exam/server db:diff`: lệnh phải in `No difference detected`.
 
-## Tài khoản demo local
+## Dữ liệu demo local
 
 Sau khi có `.env` ở root với `APP_ENV=dev` và `DATABASE_URL` trỏ tới database local đã áp dụng SQL 001 và 002, chạy tại root:
 
@@ -39,13 +39,15 @@ Trên Windows, dùng `127.0.0.1` làm host trong `DATABASE_URL` nếu kết nố
 
 Mật khẩu demo chỉ dành cho môi trường dev và được hash bằng cùng hàm `bcryptPasswords()` của Auth. Đăng ký công khai vẫn chỉ tạo STUDENT; seed cấp tài khoản TEACHER để demo. Script chỉ chấp nhận `APP_ENV=dev`, kể cả khi gọi lại từ code.
 
-Chạy seed nhiều lần không tạo trùng email và không thay đổi ID, tên, role hoặc mật khẩu của tài khoản đã có. Mật khẩu trong bảng trên chỉ áp dụng cho tài khoản mới tạo; seed không reset mật khẩu cũ. Nếu một email demo đã tồn tại với role khác, toàn bộ transaction seed rollback và lệnh trả lỗi; dữ liệu cũ được giữ nguyên. Seed không tạo câu hỏi, kỳ thi hoặc session Redis. Output chỉ gồm ID/email/role.
+Seed thêm 10 câu hỏi về web vào ngân hàng của `teacher@test.com`, gồm 4 câu một đáp án, 3 câu nhiều đáp án và 3 câu đúng/sai. Sau khi đăng nhập, mở **Ngân hàng câu hỏi** để dùng các câu mẫu khi tạo kỳ thi.
+
+Chạy lại seed giữ nguyên tài khoản và câu hỏi đã có, kể cả mật khẩu, nội dung đã sửa và các lựa chọn. Nếu một email demo đã tồn tại với role khác, toàn bộ transaction seed rollback và lệnh trả lỗi. Output hiển thị ID/email/role của tài khoản demo và số câu hỏi mẫu mới tạo.
 
 Để kiểm chứng, chạy seed hai lần rồi khởi động `pnpm dev`. Dùng Postman giữ cookie giữa các request:
 
 1. `POST /api/v1/auth/login` bằng tài khoản TEACHER → 200, response có role TEACHER.
-2. `POST /api/v1/questions` bằng cookie đó với body dưới đây → 201.
-3. `GET /api/v1/questions` bằng cùng cookie → thấy câu vừa tạo, kể cả sau khi tải lại.
+2. `GET /api/v1/questions` bằng cookie đó → thấy 10 câu mẫu trên database mới.
+3. `POST /api/v1/questions` với body dưới đây → 201. Gọi lại `GET /api/v1/questions` để thấy câu vừa tạo.
 4. Đăng nhập STUDENT và gửi cùng request tạo câu hỏi → 403 `FORBIDDEN`.
 
 ```json

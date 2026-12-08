@@ -1,8 +1,9 @@
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { config } from 'dotenv';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import { bcryptPasswords } from '../src/modules/auth/services/password.js';
+import { DEMO_QUESTIONS } from './demo-questions.js';
 
 export const DEMO_PASSWORD = 'Test@1234';
 export const DEMO_ACCOUNTS = [
@@ -12,7 +13,26 @@ export const DEMO_ACCOUNTS = [
 
 class SeedError extends Error {}
 
-export async function seedDevelopmentAccounts(
+async function seedAccount(
+  tx: Prisma.TransactionClient,
+  account: (typeof DEMO_ACCOUNTS)[number],
+  passwordHash: string,
+) {
+  const user = await tx.user.upsert({
+    where: { email: account.email },
+    update: {},
+    create: { ...account, passwordHash },
+    select: { id: true, email: true, role: true },
+  });
+  if (user.role !== account.role) {
+    throw new SeedError(
+      `Tài khoản ${account.email} đã tồn tại với role khác; không thay đổi tài khoản nào.`,
+    );
+  }
+  return user;
+}
+
+export async function seedDevelopmentData(
   prisma: PrismaClient,
   environment: string | undefined,
 ) {
@@ -22,22 +42,35 @@ export async function seedDevelopmentAccounts(
 
   const passwordHash = await bcryptPasswords().hash(DEMO_PASSWORD);
   return prisma.$transaction(async (tx) => {
-    const users = [];
-    for (const account of DEMO_ACCOUNTS) {
-      const user = await tx.user.upsert({
-        where: { email: account.email },
-        update: {},
-        create: { ...account, passwordHash },
-        select: { id: true, email: true, role: true },
+    const [teacherAccount, studentAccount] = DEMO_ACCOUNTS;
+    const teacher = await seedAccount(tx, teacherAccount, passwordHash);
+    const student = await seedAccount(tx, studentAccount, passwordHash);
+
+    const created = await tx.question.createManyAndReturn({
+      data: DEMO_QUESTIONS.map(({ id, type, content, explanation }) => ({
+        id,
+        ownerId: teacher.id,
+        type,
+        content,
+        explanation,
+      })),
+      skipDuplicates: true,
+      select: { id: true },
+    });
+    if (created.length > 0) {
+      const createdIds = new Set(created.map(({ id }) => id));
+      await tx.option.createMany({
+        data: DEMO_QUESTIONS.filter(({ id }) => createdIds.has(id)).flatMap(
+          ({ id, options }) =>
+            options.map((option, orderIndex) => ({
+              ...option,
+              questionId: id,
+              orderIndex,
+            })),
+        ),
       });
-      if (user.role !== account.role) {
-        throw new SeedError(
-          `Tài khoản ${account.email} đã tồn tại với role khác; không thay đổi tài khoản nào.`,
-        );
-      }
-      users.push(user);
     }
-    return users;
+    return { users: [teacher, student], questionsCreated: created.length };
   });
 }
 
@@ -45,11 +78,15 @@ async function main() {
   config({ path: fileURLToPath(new URL('../../../.env', import.meta.url)) });
   const prisma = new PrismaClient();
   try {
-    const users = await seedDevelopmentAccounts(prisma, process.env.APP_ENV);
+    const { users, questionsCreated } = await seedDevelopmentData(
+      prisma,
+      process.env.APP_ENV,
+    );
     console.table(users);
     console.log(
       'Seed hoàn tất. Tài khoản đã có được giữ nguyên, kể cả mật khẩu.',
     );
+    console.log(`Số câu hỏi mẫu mới tạo: ${questionsCreated}.`);
   } finally {
     await prisma.$disconnect();
   }
