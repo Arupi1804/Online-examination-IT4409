@@ -27,6 +27,22 @@ const question = {
   createdAt: '2026-11-30T09:00:00.000Z',
   updatedAt: '2026-11-30T09:00:00.000Z',
 };
+const draftExam = {
+  id: 'c9ec68a2-0000-4000-8000-000000000041',
+  title: 'Original exam title',
+  roomCode: 'ROOM41',
+  durationSec: 1800,
+  status: 'DRAFT',
+  startTime: null,
+  endTime: null,
+  shuffleQuestions: false,
+  shuffleOptions: false,
+  maxAttempts: 1,
+  questionCount: 1,
+  totalPoints: 2.5,
+  createdAt: '2026-11-30T09:00:00.000Z',
+  updatedAt: '2026-11-30T09:00:00.000Z',
+};
 
 test.beforeEach(async ({ page }) => {
   let questions = [question];
@@ -146,23 +162,8 @@ test('save draft submits the form and sends the create request', async ({
 test('renaming a draft keeps its selected questions and points', async ({
   page,
 }) => {
-  const examId = 'c9ec68a2-0000-4000-8000-000000000041';
-  const exam = {
-    id: examId,
-    title: 'Original exam title',
-    roomCode: 'ROOM41',
-    durationSec: 1800,
-    status: 'DRAFT',
-    startTime: null,
-    endTime: null,
-    shuffleQuestions: false,
-    shuffleOptions: false,
-    maxAttempts: 1,
-    questionCount: 1,
-    totalPoints: 2.5,
-    createdAt: '2026-11-30T09:00:00.000Z',
-    updatedAt: '2026-11-30T09:00:00.000Z',
-  };
+  const exam = draftExam;
+  const examId = exam.id;
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -221,4 +222,105 @@ test('renaming a draft keeps its selected questions and points', async ({
     title: 'Renamed exam',
     questions: [{ questionId: question.id, points: 2.5 }],
   });
+});
+
+test('teacher data is reloaded and kept private when switching accounts in one tab', async ({
+  page,
+}) => {
+  const first = { user: teacher, question, exam: draftExam };
+  const second = {
+    user: {
+      ...teacher,
+      id: '96ed2849-40c0-4e85-85d4-a85f3aff1f03',
+      email: 'other-teacher@example.test',
+      name: 'Other Teacher Fixture',
+    },
+    question: {
+      ...question,
+      id: 'c9ec68a2-0000-4000-8000-000000000013',
+      content: 'What does CSS stand for?',
+    },
+    exam: {
+      ...draftExam,
+      id: 'c9ec68a2-0000-4000-8000-000000000042',
+      title: 'Other teacher exam',
+      roomCode: 'ROOM42',
+    },
+  };
+  let current = first;
+  let listsReady = Promise.resolve();
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/v1/auth/login') {
+      current =
+        request.postDataJSON().email === first.user.email ? first : second;
+      await route.fulfill({ json: { data: current.user } });
+      return;
+    }
+    if (path === '/api/v1/auth/logout') {
+      await route.fulfill({ status: 204 });
+      return;
+    }
+    if (path === '/api/v1/questions' || path === '/api/v1/exams') {
+      const data =
+        path === '/api/v1/questions' ? current.question : current.exam;
+      await listsReady;
+      await route.fulfill({ json: { data: [data], meta: {} } });
+      return;
+    }
+    await route.fallback();
+  });
+
+  const questionBank = page.getByRole('link', { name: 'Ngân hàng câu hỏi' });
+  const overview = page.getByRole('link', { name: 'Tổng quan' });
+
+  async function switchTo(next: typeof first) {
+    await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+    await expect(page).toHaveURL(/\/login$/);
+
+    let releaseLists!: () => void;
+    listsReady = new Promise<void>((resolve) => {
+      releaseLists = resolve;
+    });
+    try {
+      await page.getByLabel('Email', { exact: true }).fill(next.user.email);
+      await page.getByLabel('Mật khẩu', { exact: true }).fill('Test@1234');
+      await page
+        .getByRole('button', { name: 'Đăng nhập', exact: true })
+        .click();
+      await expect(page).toHaveURL(/\/teacher$/);
+      for (const account of [first, second]) {
+        await expect(
+          page.getByText(account.exam.title, { exact: true }),
+        ).toHaveCount(0);
+      }
+      await expect(page.getByText('Đang tải kỳ thi…')).toBeVisible();
+      await questionBank.click();
+      for (const account of [first, second]) {
+        await expect(
+          page.getByText(account.question.content, { exact: true }),
+        ).toHaveCount(0);
+      }
+      await expect(page.getByText('Đang tải câu hỏi…')).toBeVisible();
+    } finally {
+      releaseLists();
+    }
+    await expect(
+      page.getByText(next.question.content, { exact: true }),
+    ).toBeVisible();
+    await overview.click();
+    await expect(
+      page.getByText(next.exam.title, { exact: true }),
+    ).toBeVisible();
+  }
+
+  await page.goto('/teacher');
+  await expect(page.getByText(first.exam.title, { exact: true })).toBeVisible();
+  await questionBank.click();
+  await expect(
+    page.getByText(first.question.content, { exact: true }),
+  ).toBeVisible();
+  await switchTo(second);
+  await switchTo(first);
 });

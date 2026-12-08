@@ -171,7 +171,7 @@ export default function TeacherLayout() {
             </div>
           </header>
           <div className="mx-auto max-w-[1440px] p-5 md:p-9">
-            <Outlet />
+            <Outlet key={user.id} context={user.id} />
           </div>
         </main>
       </div>

@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useOutletContext,
+} from 'react-router-dom';
 import {
   Activity,
   ArrowDownToLine,
@@ -27,6 +32,7 @@ import {
   type QuestionInput,
   type QuestionType,
 } from './teacher-service';
+import { teacherQueryKey } from './teacher-query-key';
 import { serverRemainingMs, useExamMonitor } from './useExamMonitor';
 
 const typeName: Record<QuestionType, string> = {
@@ -347,12 +353,16 @@ export default function TeacherDashboard() {
   const path = location.pathname;
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const teacherId = useOutletContext<string>();
+  const teacherKey = teacherQueryKey(teacherId);
+  const questionsKey = [...teacherKey, 'questions'] as const;
+  const examsKey = [...teacherKey, 'exams'] as const;
   const questionsQ = useQuery({
-    queryKey: ['teacher', 'questions'],
+    queryKey: questionsKey,
     queryFn: () => teacherService.questions(),
   });
   const examsQ = useQuery({
-    queryKey: ['teacher', 'exams'],
+    queryKey: examsKey,
     queryFn: () => teacherService.exams(),
   });
   const [search, setSearch] = useState('');
@@ -371,12 +381,12 @@ export default function TeacherDashboard() {
   const selectedExam = exams.find((x) => x.id === selectedExamId) || null;
   const monitor = useExamMonitor(path.includes('/room') ? selectedExam : null);
   const resultsQ = useQuery({
-    queryKey: ['teacher', 'results', selectedExam?.id],
+    queryKey: [...teacherKey, 'results', selectedExam?.id],
     queryFn: () => teacherService.results(selectedExam!.id),
     enabled: path.includes('/results') && !!selectedExam,
   });
   const statsQ = useQuery({
-    queryKey: ['teacher', 'stats', selectedExam?.id],
+    queryKey: [...teacherKey, 'stats', selectedExam?.id],
     queryFn: () => teacherService.stats(selectedExam!.id),
     enabled: path.includes('/results') && !!selectedExam,
   });
@@ -392,7 +402,7 @@ export default function TeacherDashboard() {
       if (v.kind === 'delete-exam') return teacherService.deleteExam(v.id!);
     },
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['teacher'] });
+      await qc.invalidateQueries({ queryKey: teacherKey });
       setModal(null);
       setEditQ(undefined);
       setNotice('Đã lưu thay đổi.');
@@ -428,7 +438,7 @@ export default function TeacherDashboard() {
     if (!file) return;
     try {
       const result = await teacherService.importQuestions(file);
-      await qc.invalidateQueries({ queryKey: ['teacher', 'questions'] });
+      await qc.invalidateQueries({ queryKey: questionsKey });
       setNotice(`Đã nhập ${result.data.createdCount} câu hỏi.`);
     } catch (e) {
       setNotice(e instanceof Error ? e.message : 'Không thể nhập file.');
@@ -868,7 +878,7 @@ export default function TeacherDashboard() {
                         .start(selectedExam.id)
                         .then(() =>
                           qc.invalidateQueries({
-                            queryKey: ['teacher', 'exams'],
+                            queryKey: examsKey,
                           }),
                         )
                         .catch((e) => setNotice(e.message))
