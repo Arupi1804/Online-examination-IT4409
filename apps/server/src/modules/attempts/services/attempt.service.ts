@@ -266,6 +266,29 @@ export async function saveAnswer(
   });
 }
 
+/** One row of AttemptSummary (submit response, teacher's results list). */
+export const summaryInclude = {
+  user: { select: { id: true, name: true, email: true } },
+  _count: { select: { answers: true, proctorLogs: true } },
+} satisfies Prisma.AttemptInclude;
+
+export function toAttemptSummary(
+  row: Prisma.AttemptGetPayload<{ include: typeof summaryInclude }>,
+) {
+  return {
+    attemptId: row.id,
+    examId: row.examId,
+    user: row.user,
+    status: row.status,
+    startedAt: row.startedAt,
+    submittedAt: row.submittedAt,
+    score: row.score?.toNumber() ?? null,
+    maxScore: row.maxScore?.toNumber() ?? null,
+    answeredCount: row._count.answers,
+    violationCount: row._count.proctorLogs,
+  };
+}
+
 /** Grades and submits; accepted until endTime + 5 seconds. */
 export async function submitAttempt(
   prisma: PrismaClient,
@@ -289,10 +312,7 @@ export async function submitAttempt(
     const row = await tx.attempt.update({
       where: { id: attemptId },
       data: { status: 'SUBMITTED', submittedAt: now, score, maxScore },
-      include: {
-        user: { select: { id: true, name: true, email: true } },
-        _count: { select: { answers: true, proctorLogs: true } },
-      },
+      include: summaryInclude,
     });
     const submitted: Submitted = {
       examId: row.examId,
@@ -301,21 +321,7 @@ export async function submitAttempt(
       status: 'SUBMITTED',
       submittedAt: now.toISOString(),
     };
-    return {
-      submitted,
-      summary: {
-        attemptId: row.id,
-        examId: row.examId,
-        user: row.user,
-        status: row.status,
-        startedAt: row.startedAt,
-        submittedAt: row.submittedAt,
-        score: row.score?.toNumber() ?? null,
-        maxScore: row.maxScore?.toNumber() ?? null,
-        answeredCount: row._count.answers,
-        violationCount: row._count.proctorLogs,
-      },
-    };
+    return { submitted, summary: toAttemptSummary(row) };
   });
 }
 

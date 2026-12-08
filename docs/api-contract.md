@@ -64,9 +64,22 @@ Phần auth do TV2 phác thảo để frontend dựng mock; TV1 có quyền sử
 
 ## Thống kê
 
-- Chỉ tính bài đã nộp. Thí sinh làm nhiều lần thì lấy bài điểm cao nhất.
+- `GET /exams/:id/results` và `GET /exams/:id/stats` chỉ dành cho giáo viên chủ kỳ thi; giáo viên khác nhận 404. Có thể gọi cả khi kỳ thi đang RUNNING.
+- `results` liệt kê mọi bài làm, kể cả IN_PROGRESS (`score`, `submittedAt` là null và luôn xếp cuối khi sắp theo điểm hoặc thời điểm nộp).
+- `stats` chỉ tính bài đã nộp. Thí sinh làm nhiều lần thì lấy bài điểm cao nhất; bằng điểm thì lấy bài làm nhanh hơn (`submittedAt - startedAt`, so sánh đến mili giây; `durationSec` chỉ làm tròn để hiển thị). `average`, `median`, `highest`, `lowest`, `distribution`, `questions` và `leaderboard` đều tính trên các bài được chọn này (mỗi thí sinh một bài); `attemptCount` và `submittedCount` đếm mọi bài.
+- `distribution`: 10 khoảng theo % của `maxScore`, điểm tối đa nằm ở khoảng 90–100%.
+- `questions[].answeredCount` là số bài có trả lời câu đó; `correctRate` = số bài đúng hoàn toàn / `studentCount` (0 khi chưa có ai nộp), làm tròn 2 chữ số. Đúng/sai theo `gradeAttempt()`.
 - Bảng xếp hạng: top 10 theo điểm giảm dần, hòa điểm thì ai làm nhanh hơn xếp trên.
+- Các số liệu được đọc trong một transaction REPEATABLE READ nên khớp nhau dù có bài đang được nộp.
 
 ## Import Excel
 
 - Định dạng cột mô tả trong `openapi.yaml` (`POST /questions/import`). Import tất cả hoặc không: một dòng lỗi thì không tạo câu nào, trả danh sách lỗi theo số dòng.
+- Tên cột không phân biệt hoa thường; bắt buộc có `type`, `content`, `optionA`, `optionB`, `correct`. Dòng trống bị bỏ qua. Ô số được đọc thành chữ.
+- Mỗi dòng được kiểm tra bằng `QuestionInput` (như khi tạo câu hỏi thủ công). Lỗi trả `details[].field = rows[<số dòng Excel>].<cột>`; lỗi số đáp án đúng hoặc chữ cái trong `correct` không có lựa chọn tương ứng báo ở cột `correct`, thiếu lựa chọn báo ở `options`.
+- Lỗi của cả file (không có file, không phải .xlsx, quá 2 MB, giải nén ra quá 10 MB, thiếu cột, trùng cột kể cả khác hoa thường, không có câu nào, quá 500 câu) trả 400 với `field = file`. Qua nginx, body quá 3 MB bị chặn trước với 413 cùng dạng lỗi JSON.
+
+## Export
+
+- `GET /exams/:id/export?format=xlsx|pdf` chỉ dành cho giáo viên chủ kỳ thi. Một dòng mỗi bài làm (kể cả IN_PROGRESS): STT, họ tên, email, trạng thái, điểm, điểm tối đa, số câu đã trả lời, số vi phạm, bắt đầu, nộp lúc. Sắp theo điểm giảm dần, bằng điểm theo tên, bài chưa có điểm ở cuối.
+- Thời gian hiển thị theo giờ Việt Nam (`Asia/Ho_Chi_Minh`). PDF nhúng font DejaVu Sans để hiển thị tiếng Việt. Tên file `bang-diem-<roomCode>.<format>`.

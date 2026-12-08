@@ -194,9 +194,12 @@ paths:
         Role: TEACHER. File .xlsx, tối đa 2 MB và 500 dòng, sheet đầu tiên,
         dòng 1 là tiêu đề với các cột: `type` (SINGLE | MULTIPLE | TRUE_FALSE),
         `content`, `explanation` (tùy chọn), `optionA` … `optionF`, `correct`
-        (chữ cái đáp án đúng, cách nhau bằng dấu phẩy, ví dụ `A,C`). Import
-        theo kiểu tất cả hoặc không: chỉ cần một dòng sai thì không tạo câu
-        nào và trả 400 kèm danh sách lỗi theo dòng.
+        (chữ cái đáp án đúng, cách nhau bằng dấu phẩy, ví dụ `A,C`). Tên cột
+        không phân biệt hoa thường, dòng trống bị bỏ qua. Import theo kiểu tất
+        cả hoặc không: chỉ cần một dòng sai thì không tạo câu nào và trả 400
+        kèm danh sách lỗi theo dòng. Lỗi của cả file (thiếu file, không phải
+        .xlsx, quá 2 MB, giải nén ra quá 10 MB, thiếu cột, trùng cột, quá 500
+        câu) có `field = file`.
       requestBody:
         required: true
         content:
@@ -240,6 +243,14 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '413':
+          description: >-
+            Chỉ khi đi qua nginx: body quá 3 MB bị chặn trước khi tới API,
+            `VALIDATION_FAILED` với `field = file`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /questions/{questionId}:
     parameters:
       - $ref: '#/components/parameters/QuestionId'
@@ -554,7 +565,10 @@ paths:
       tags: [exams]
       operationId: listExamResults
       summary: Kết quả mọi bài làm của kỳ thi
-      description: 'Role: TEACHER (chủ sở hữu). Mỗi dòng là một bài làm.'
+      description: >-
+        Role: TEACHER (chủ sở hữu). Mỗi dòng là một bài làm, kể cả bài
+        IN_PROGRESS (`score`, `submittedAt` null, luôn xếp cuối khi sắp theo
+        điểm hoặc thời điểm nộp).
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
@@ -598,7 +612,9 @@ paths:
       summary: Thống kê điểm, độ khó từng câu và bảng xếp hạng
       description: >-
         Role: TEACHER (chủ sở hữu). Chỉ tính bài đã nộp; thí sinh làm nhiều
-        lần thì lấy bài điểm cao nhất.
+        lần thì lấy bài điểm cao nhất (bằng điểm thì bài làm nhanh hơn).
+        `attemptCount`, `submittedCount` đếm mọi bài; các số liệu còn lại tính
+        trên một bài mỗi thí sinh.
       responses:
         '200':
           description: OK
@@ -623,7 +639,10 @@ paths:
       tags: [exams]
       operationId: exportExamResults
       summary: Xuất bảng điểm ra Excel hoặc PDF
-      description: 'Role: TEACHER (chủ sở hữu).'
+      description: >-
+        Role: TEACHER (chủ sở hữu). Một dòng mỗi bài làm, sắp theo điểm giảm
+        dần (bằng điểm theo tên, bài chưa có điểm ở cuối); thời gian theo giờ
+        Việt Nam. Tên file `bang-diem-<roomCode>.<format>`.
       parameters:
         - name: format
           in: query

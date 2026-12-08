@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { ERROR_CODES, type QuestionInput } from '@online-exam/shared';
 import { HttpError } from '../../../core/errors/http-error.js';
@@ -100,6 +101,34 @@ export async function createQuestion(
     include,
   });
   return toQuestionDto(row);
+}
+
+/**
+ * Creates every question or none (Excel import): two statements in one
+ * transaction instead of one nested create per question. Ids are made here
+ * so the options can point at their question; returned in input order.
+ */
+export async function createQuestions(
+  prisma: PrismaClient,
+  ownerId: string,
+  inputs: QuestionInput[],
+) {
+  const ids = inputs.map(() => randomUUID());
+  await prisma.$transaction([
+    prisma.question.createMany({
+      data: inputs.map((input, i) => ({
+        id: ids[i],
+        ownerId,
+        ...fields(input),
+      })),
+    }),
+    prisma.option.createMany({
+      data: inputs.flatMap((input, i) =>
+        optionRows(input).map((o) => ({ ...o, questionId: ids[i]! })),
+      ),
+    }),
+  ]);
+  return ids;
 }
 
 export async function updateQuestion(
