@@ -12,6 +12,9 @@ apps/server/uploads/
 # Local document extraction and UI verification tools.
 /tmp/
 .cache/
+.corepack/
+.tmp/
+.playwright-browsers/
 test-pnpm/
 test-results/
 playwright-report/

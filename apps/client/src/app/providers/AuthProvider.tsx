@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from '@/features/auth/auth-context';
 import { authService } from '@/features/auth/auth-service';
 import { getAuthErrorMessage } from '@/features/auth/auth-errors';
@@ -7,12 +8,22 @@ import type {
   LoginInput,
   RegisterInput,
 } from '@/features/auth/auth-model';
+import { teacherQueryKey } from '@/features/teacher/teacher-query-key';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [checking, setChecking] = useState(true);
   const [sessionError, setSessionError] = useState('');
   const [sessionAttempt, setSessionAttempt] = useState(0);
+  const teacherId = user?.role === 'TEACHER' ? user.id : undefined;
+
+  useEffect(() => {
+    if (!teacherId) return;
+    return () => {
+      queryClient.removeQueries({ queryKey: teacherQueryKey(teacherId) });
+    };
+  }, [queryClient, teacherId]);
 
   useEffect(() => {
     let active = true;

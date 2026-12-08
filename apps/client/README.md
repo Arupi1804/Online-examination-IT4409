@@ -1,5 +1,29 @@
 # Frontend Online Examination
 
+## Teacher workspace
+
+The teacher area is available at `/teacher` after signing in with a TEACHER
+account. It includes question management, exam setup and publishing, live room
+monitoring, and results with exports. Teacher REST data uses a separate switch
+from the student authentication mock:
+
+```env
+VITE_TEACHER_DATA_MODE=mock
+```
+
+Set `VITE_TEACHER_DATA_MODE=api` to use the REST endpoints in
+`docs/openapi.yaml` and the Socket.IO `/exam` events in `docs/ws-events.md`.
+When unset during Vite development, teacher data defaults to the local mock so
+the screens can be built before the teacher APIs are ready. Mock data is stored
+in browser localStorage. Production builds use the API adapter.
+The existing `VITE_USE_MOCK` setting continues to select the authentication
+adapter separately.
+
+For a local teacher walkthrough, set both `VITE_USE_MOCK=true` and
+`VITE_TEACHER_DATA_MODE=mock`, then sign in with `teacher@test.com` /
+`Test@1234`. The sample student account remains `student1@test.com` /
+`Test@1234`.
+
 React 18, Vite 6, TypeScript 5.8, Tailwind CSS 3 và pnpm 10.11.
 Chạy lệnh tại root repository với Node 20.19.5. Frontend là package
 `@online-exam/client`; toàn workspace dùng duy nhất `pnpm-lock.yaml` ở root.

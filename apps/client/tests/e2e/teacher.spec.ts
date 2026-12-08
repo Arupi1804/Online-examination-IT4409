@@ -1,0 +1,326 @@
+import { expect, test } from '@playwright/test';
+
+const teacher = {
+  id: '96ed2849-40c0-4e85-85d4-a85f3aff1f02',
+  email: 'teacher@example.test',
+  name: 'Teacher Fixture',
+  role: 'TEACHER',
+};
+const question = {
+  id: 'c9ec68a2-0000-4000-8000-000000000011',
+  type: 'SINGLE',
+  content: 'What does HTML stand for?',
+  explanation: null,
+  options: [
+    {
+      id: 'c9ec68a2-0000-4000-8000-000000000021',
+      content: 'HyperText Markup Language',
+      isCorrect: true,
+    },
+    {
+      id: 'c9ec68a2-0000-4000-8000-000000000022',
+      content: 'HighText Machine Language',
+      isCorrect: false,
+    },
+  ],
+  inUse: false,
+  createdAt: '2026-11-30T09:00:00.000Z',
+  updatedAt: '2026-11-30T09:00:00.000Z',
+};
+const draftExam = {
+  id: 'c9ec68a2-0000-4000-8000-000000000041',
+  title: 'Original exam title',
+  roomCode: 'ROOM41',
+  durationSec: 1800,
+  status: 'DRAFT',
+  startTime: null,
+  endTime: null,
+  shuffleQuestions: false,
+  shuffleOptions: false,
+  maxAttempts: 1,
+  questionCount: 1,
+  totalPoints: 2.5,
+  createdAt: '2026-11-30T09:00:00.000Z',
+  updatedAt: '2026-11-30T09:00:00.000Z',
+};
+
+test.beforeEach(async ({ page }) => {
+  let questions = [question];
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/v1/auth/me') {
+      await route.fulfill({ json: { data: teacher } });
+      return;
+    }
+    if (path === '/api/v1/questions' && request.method() === 'GET') {
+      await route.fulfill({ json: { data: questions, meta: {} } });
+      return;
+    }
+    if (path === '/api/v1/questions' && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      questions = [
+        {
+          ...question,
+          ...body,
+          id: 'c9ec68a2-0000-4000-8000-000000000012',
+        },
+        ...questions,
+      ];
+      await route.fulfill({ status: 201, json: { data: questions[0] } });
+      return;
+    }
+    if (path === '/api/v1/exams' && request.method() === 'GET') {
+      await route.fulfill({ json: { data: [], meta: {} } });
+      return;
+    }
+    if (path === '/api/v1/exams' && request.method() === 'POST') {
+      await route.fulfill({
+        status: 201,
+        json: {
+          data: {
+            id: 'c9ec68a2-0000-4000-8000-000000000031',
+            title: request.postDataJSON().title,
+          },
+        },
+      });
+      return;
+    }
+    await route.abort();
+  });
+});
+
+test('save question submits the form and sends the create request', async ({
+  page,
+}) => {
+  await page.goto('/teacher/questions');
+  await page
+    .getByRole('button', { name: /T\u1ea1o c\u00e2u h\u1ecfi/ })
+    .first()
+    .click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('textarea').first().fill('What is CSS?');
+  await dialog
+    .locator('input[placeholder]')
+    .nth(0)
+    .fill('Cascading Style Sheets');
+  await dialog
+    .locator('input[placeholder]')
+    .nth(1)
+    .fill('Computer Style System');
+
+  const requestPromise = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/api/v1/questions') &&
+      request.method() === 'POST',
+  );
+  await dialog.locator('button[type="submit"]').click();
+  const request = await requestPromise;
+  expect(request.postDataJSON()).toMatchObject({
+    type: 'SINGLE',
+    content: 'What is CSS?',
+    options: [
+      { content: 'Cascading Style Sheets', isCorrect: true },
+      { content: 'Computer Style System', isCorrect: false },
+    ],
+  });
+  await expect(dialog).toHaveCount(0);
+});
+
+test('save draft submits the form and sends the create request', async ({
+  page,
+}) => {
+  await page.goto('/teacher/exams');
+  await page
+    .getByRole('button', { name: /T\u1ea1o k\u1ef3 thi/ })
+    .first()
+    .click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('textbox').first().fill('HTML basics quiz');
+  const questionCheckbox = dialog
+    .locator('div.max-h-72 input[type="checkbox"]')
+    .first();
+  await questionCheckbox.check();
+  await expect(questionCheckbox).toBeChecked();
+  const requestPromise = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/api/v1/exams') && request.method() === 'POST',
+    { timeout: 5000 },
+  );
+  await dialog.locator('button[type="submit"]').click({ timeout: 3000 });
+  const request = await requestPromise;
+  expect(request.postDataJSON()).toMatchObject({
+    title: 'HTML basics quiz',
+    durationSec: 1800,
+    questions: [{ questionId: question.id, points: 1 }],
+  });
+  await expect(dialog).toHaveCount(0);
+});
+
+test('renaming a draft keeps its selected questions and points', async ({
+  page,
+}) => {
+  const exam = draftExam;
+  const examId = exam.id;
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/v1/exams' && request.method() === 'GET') {
+      await route.fulfill({ json: { data: [exam], meta: {} } });
+      return;
+    }
+    if (path === `/api/v1/exams/${examId}` && request.method() === 'GET') {
+      await route.fulfill({
+        json: {
+          data: {
+            ...exam,
+            questions: [{ points: 2.5, question }],
+          },
+        },
+      });
+      return;
+    }
+    if (path === `/api/v1/exams/${examId}` && request.method() === 'PUT') {
+      await route.fulfill({ status: 200, json: { data: exam } });
+      return;
+    }
+    await route.fallback();
+  });
+
+  await page.goto('/teacher/exams');
+  const card = page.getByText('Original exam title').locator('xpath=../../..');
+  await expect(card).toBeVisible();
+  await expect(card.locator('button')).toHaveCount(3);
+  const detailsResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/api/v1/exams/${examId}`) &&
+      response.request().method() === 'GET',
+  );
+  await card.getByRole('button').first().click();
+  await detailsResponse;
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('textbox').first().fill('Renamed exam');
+  await expect(
+    dialog.locator('div.max-h-72 input[type="checkbox"]'),
+  ).toBeChecked();
+  await expect(dialog.locator('input[type="number"]').nth(1)).toHaveValue(
+    '2.5',
+  );
+
+  const requestPromise = page.waitForRequest(
+    (request) =>
+      request.url().endsWith(`/api/v1/exams/${examId}`) &&
+      request.method() === 'PUT',
+  );
+  await dialog.locator('button[type="submit"]').click();
+  const request = await requestPromise;
+  expect(request.postDataJSON()).toMatchObject({
+    title: 'Renamed exam',
+    questions: [{ questionId: question.id, points: 2.5 }],
+  });
+});
+
+test('teacher data is reloaded and kept private when switching accounts in one tab', async ({
+  page,
+}) => {
+  const first = { user: teacher, question, exam: draftExam };
+  const second = {
+    user: {
+      ...teacher,
+      id: '96ed2849-40c0-4e85-85d4-a85f3aff1f03',
+      email: 'other-teacher@example.test',
+      name: 'Other Teacher Fixture',
+    },
+    question: {
+      ...question,
+      id: 'c9ec68a2-0000-4000-8000-000000000013',
+      content: 'What does CSS stand for?',
+    },
+    exam: {
+      ...draftExam,
+      id: 'c9ec68a2-0000-4000-8000-000000000042',
+      title: 'Other teacher exam',
+      roomCode: 'ROOM42',
+    },
+  };
+  let current = first;
+  let listsReady = Promise.resolve();
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/v1/auth/login') {
+      current =
+        request.postDataJSON().email === first.user.email ? first : second;
+      await route.fulfill({ json: { data: current.user } });
+      return;
+    }
+    if (path === '/api/v1/auth/logout') {
+      await route.fulfill({ status: 204 });
+      return;
+    }
+    if (path === '/api/v1/questions' || path === '/api/v1/exams') {
+      const data =
+        path === '/api/v1/questions' ? current.question : current.exam;
+      await listsReady;
+      await route.fulfill({ json: { data: [data], meta: {} } });
+      return;
+    }
+    await route.fallback();
+  });
+
+  const questionBank = page.getByRole('link', { name: 'Ngân hàng câu hỏi' });
+  const overview = page.getByRole('link', { name: 'Tổng quan' });
+
+  async function switchTo(next: typeof first) {
+    await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+    await expect(page).toHaveURL(/\/login$/);
+
+    let releaseLists!: () => void;
+    listsReady = new Promise<void>((resolve) => {
+      releaseLists = resolve;
+    });
+    try {
+      await page.getByLabel('Email', { exact: true }).fill(next.user.email);
+      await page.getByLabel('Mật khẩu', { exact: true }).fill('Test@1234');
+      await page
+        .getByRole('button', { name: 'Đăng nhập', exact: true })
+        .click();
+      await expect(page).toHaveURL(/\/teacher$/);
+      for (const account of [first, second]) {
+        await expect(
+          page.getByText(account.exam.title, { exact: true }),
+        ).toHaveCount(0);
+      }
+      await expect(page.getByText('Đang tải kỳ thi…')).toBeVisible();
+      await questionBank.click();
+      for (const account of [first, second]) {
+        await expect(
+          page.getByText(account.question.content, { exact: true }),
+        ).toHaveCount(0);
+      }
+      await expect(page.getByText('Đang tải câu hỏi…')).toBeVisible();
+    } finally {
+      releaseLists();
+    }
+    await expect(
+      page.getByText(next.question.content, { exact: true }),
+    ).toBeVisible();
+    await overview.click();
+    await expect(
+      page.getByText(next.exam.title, { exact: true }),
+    ).toBeVisible();
+  }
+
+  await page.goto('/teacher');
+  await expect(page.getByText(first.exam.title, { exact: true })).toBeVisible();
+  await questionBank.click();
+  await expect(
+    page.getByText(first.question.content, { exact: true }),
+  ).toBeVisible();
+  await switchTo(second);
+  await switchTo(first);
+});

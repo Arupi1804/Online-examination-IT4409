@@ -21,6 +21,7 @@ export default defineConfig({
       'pnpm --filter @online-exam/shared build && pnpm --filter @online-exam/client dev --port 5174',
     env: {
       VITE_USE_MOCK: 'false',
+      VITE_TEACHER_DATA_MODE: 'api',
       VITE_API_URL: '',
       VITE_REALTIME_URL: 'http://localhost:5190',
     },
