@@ -8,7 +8,10 @@ export function useProctoring(
   connected: boolean,
   disconnection: ExamDisconnection | null,
 ) {
-  const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
+  const [fullscreen, setFullscreen] = useState(
+    document.fullscreenElement === document.documentElement,
+  );
+  const [enteringFullscreen, setEnteringFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState('');
   const [observed, setObserved] = useState(0);
   const [confirmed, setConfirmed] = useState(0);
@@ -53,7 +56,8 @@ export function useProctoring(
         setLastEvent(type);
         send(type, new Date().toISOString());
       },
-      setFullscreen,
+      () =>
+        setFullscreen(document.fullscreenElement === document.documentElement),
       (event) => {
         const content = document.querySelector('[data-exam-content]');
         if (!content) return false;
@@ -98,16 +102,18 @@ export function useProctoring(
   }, [enabled, connected, disconnection, send]);
 
   async function enterFullscreen() {
+    if (!enabledRef.current || enteringFullscreen) return;
     setFullscreenError('');
     if (
       !document.fullscreenEnabled ||
       !document.documentElement.requestFullscreen
     ) {
       setFullscreenError(
-        'Trình duyệt hoặc thiết bị chưa hỗ trợ toàn màn hình. Hãy làm theo hướng dẫn của giáo viên.',
+        'Trình duyệt hoặc thiết bị chưa hỗ trợ toàn màn hình. Hãy dùng trình duyệt có hỗ trợ để làm bài và báo giáo viên nếu cần trợ giúp.',
       );
       return;
     }
+    setEnteringFullscreen(true);
     try {
       await document.documentElement.requestFullscreen();
       ownedFullscreen.current = true;
@@ -116,17 +122,20 @@ export function useProctoring(
         ownedFullscreen.current = false;
         return;
       }
-      setFullscreen(true);
+      setFullscreen(document.fullscreenElement === document.documentElement);
     } catch {
       if (alive.current)
         setFullscreenError(
           'Chưa thể bật toàn màn hình. Bạn có thể thử lại bằng nút bên dưới.',
         );
+    } finally {
+      if (alive.current) setEnteringFullscreen(false);
     }
   }
   return {
     fullscreen,
     fullscreenError,
+    enteringFullscreen,
     observed,
     confirmed,
     unconfirmed,

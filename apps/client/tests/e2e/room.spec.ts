@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { WS_NAMESPACE } from '@online-exam/shared';
+import { enterExamFullscreen } from '../fixtures/fullscreen';
 import { buildPaper, attemptId } from '../fixtures/exam-fixture';
 
 // A protocol fixture owned by the frontend tests, not the project's backend.
@@ -249,6 +250,7 @@ test('room restores after reload, refreshes authoritative counts and starts only
   await expect(page).toHaveURL(`/exam/${examId}/waiting`);
   io.of(WS_NAMESPACE).emit('exam:started', clock());
   await expect(page).toHaveURL(`/exam/${examId}/take`);
+  await enterExamFullscreen(page);
   await expect(
     page.getByRole('heading', { name: 'Bài thi của bạn', exact: true }),
   ).toBeVisible();
@@ -324,6 +326,7 @@ test('arriving after the exam starts enters the take route after realtime confir
     .click();
   await expect(page).toHaveURL(`/exam/${examId}/take`);
   expect(joins.length).toBeGreaterThan(0);
+  await enterExamFullscreen(page);
   await expect(
     page.getByRole('heading', { name: 'Bài thi của bạn', exact: true }),
   ).toBeVisible();

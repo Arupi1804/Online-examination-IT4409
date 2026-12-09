@@ -91,7 +91,7 @@ export interface ExamStats {
   leaderboard: AttemptSummary[];
 }
 const mock =
-  import.meta.env.DEV && import.meta.env.VITE_TEACHER_DATA_MODE !== 'api';
+  import.meta.env.DEV && import.meta.env.VITE_TEACHER_DATA_MODE === 'mock';
 const DB = 'oe:teacher:mock:v1';
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();

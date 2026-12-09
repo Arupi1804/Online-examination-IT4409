@@ -1,19 +1,25 @@
 import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './tests/e2e',
-  testMatch: '**/workspace.spec.ts',
+  testMatch: ['**/workspace.spec.ts', '**/student-live.spec.ts'],
+  workers: 1,
   projects: [
     {
       name: 'chromium',
       use: { browserName: 'chromium', channel: process.env.PLAYWRIGHT_CHANNEL },
     },
   ],
-  use: { baseURL: 'http://localhost:5173' },
+  use: {
+    baseURL: 'http://localhost:5173',
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
   webServer: {
     command: 'pnpm dev',
     env: {
       CLIENT_ORIGIN: 'http://localhost:5173',
       VITE_USE_MOCK: 'false',
+      VITE_TEACHER_DATA_MODE: 'api',
       VITE_API_URL: '',
       VITE_REALTIME_URL: '',
     },

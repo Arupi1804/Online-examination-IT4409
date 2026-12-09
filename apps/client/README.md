@@ -8,14 +8,15 @@ monitoring, and results with exports. Teacher REST data uses a separate switch
 from the student authentication mock:
 
 ```env
-VITE_TEACHER_DATA_MODE=mock
+VITE_USE_MOCK=false
+VITE_TEACHER_DATA_MODE=api
 ```
 
 Set `VITE_TEACHER_DATA_MODE=api` to use the REST endpoints in
 `docs/openapi.yaml` and the Socket.IO `/exam` events in `docs/ws-events.md`.
-When unset during Vite development, teacher data defaults to the local mock so
-the screens can be built before the teacher APIs are ready. Mock data is stored
-in browser localStorage. Production builds use the API adapter.
+Teacher data uses the API by default, including during Vite development.
+Set `mock` explicitly only for isolated UI development. Mock data is stored in
+browser localStorage. Production builds use the API adapter.
 The existing `VITE_USE_MOCK` setting continues to select the authentication
 adapter separately.
 
@@ -70,11 +71,9 @@ chạy riêng, đặt `VITE_API_URL` thành origin của backend (ví dụ
 `VITE_REALTIME_URL` nếu realtime ở origin khác. Backend phải cho phép origin
 frontend và cookie session khi gọi chéo origin.
 
-REST tham chiếu `docs/openapi.yaml` trên `origin/dev` tại `0411336`.
-Adapter realtime tham chiếu `docs/ws-events.md` trên `origin/feature/realtime`;
-payload chi tiết này chưa được merge vào `dev`, cần xác nhận tích hợp với #3.
-Nhánh `dev` hiện có Auth/Questions; các endpoint phòng thi, bài làm, kết quả
-và handler realtime vẫn cần được backend ghép vào trước khi kiểm tra toàn luồng thật.
+REST và realtime theo `docs/openapi.yaml` và `docs/ws-events.md` trong repo.
+Backend hiện có Auth, Questions, Exams, Attempts, Results và handler realtime;
+suite E2E tại root kiểm tra trực tiếp qua Express/Socket.IO với PostgreSQL/Redis.
 Contract hiện có `participantCount` là số socket, chưa có danh sách tên
 thí sinh. Frontend không gọi API chi tiết đề thi của giáo viên để lấy dữ liệu.
 
@@ -110,8 +109,8 @@ xác nhận, chờ toàn bộ đáp án lưu thành công rồi gọi
 `/exam/:examId/results?attemptId=...` để lấy kết quả từ API.
 
 Router dùng `createBrowserRouter` để chặn điều hướng khi có thay đổi chưa lưu;
-giữ nguyên URL các trang hiện có. REST tiếp tục theo OpenAPI trên `origin/dev`,
-realtime theo contract đang phát triển của #3 như đã nêu ở trên.
+giữ nguyên URL các trang hiện có. REST và realtime dùng contract đã tích hợp
+trong repo.
 
 Trong mock development, đăng nhập rồi dùng mã **RUN2AB** để làm bài mẫu 6 câu.
 Bài làm được lưu theo tài khoản trên trình duyệt và khôi phục khi tải lại.
@@ -174,11 +173,14 @@ tiếp chỉ tạo một sự kiện gián đoạn cho đến khi nhận ACK hea
 thêm log mất ACK. Cờ gộp này được giữ qua cả thao tác kết nối lại; chỉ một
 heartbeat được xác nhận thành công mới bắt đầu chu kỳ theo dõi tiếp theo.
 
-Nút **Vào toàn màn hình** dùng Fullscreen API từ thao tác trực tiếp của người
-dùng. Không ghi thoát fullscreen trước khi thực sự vào fullscreen; trình
-duyệt không hỗ trợ/từ chối sẽ có thông báo và vẫn cho làm bài. Giám sát dừng
-khi hết giờ, đang nộp hoặc bài đã được chốt; không tự nộp bài hay áp dụng
-hình phạt vì một sự kiện trình duyệt.
+Toàn màn hình là bắt buộc khi làm bài. Hộp thoại yêu cầu bật toàn màn hình
+chỉ đóng khi Fullscreen API xác nhận toàn bộ trang đã vào fullscreen. Escape
+không bỏ qua yêu cầu; trình duyệt không hỗ trợ hoặc từ chối sẽ có thông báo,
+giữ khóa đáp án/nộp bài và cho thử lại hoặc về trang nhập mã. Khi thoát
+fullscreen, UI ghi `FULLSCREEN_EXIT`, khóa thao tác và yêu cầu vào lại; đáp án
+đã chọn được giữ nguyên. Đồng hồ và autosave đang gửi vẫn chạy, không gia hạn
+hay tự nộp vì thoát fullscreen. Khi tải lại trang phải bật fullscreen lại.
+Giám sát dừng khi hết giờ, đang nộp hoặc bài đã được chốt.
 
 `proctor:heartbeat` gửi sau khi rejoin và mỗi 10 giây khi bài còn thời gian.
 UI phân biệt số sự kiện phát hiện trên thiết bị với số đã nhận ACK từ server.
@@ -195,7 +197,7 @@ Unit test dùng fetch giả lập, độc lập với URL backend trong `.env.lo
 Các E2E test dùng HTTP response fixtures theo contract Auth/ExamJoinInfo
 và AttemptPaper/SavedAnswer/submit/result cùng Socket.IO server test tại cổng 5190.
 Fixture chỉ nhận sự kiện tại namespace `/exam`, từ chối namespace `/` để bắt
-lỗi cấu hình adapter. Bộ smoke test tại root dùng Auth/backend thật, chạy
+lỗi cấu hình adapter. Bộ test tại root dùng Auth/backend thật, chạy
 bằng `pnpm.cmd test:e2e` khi PostgreSQL và Redis đã sẵn sàng.
 Kiểm tra ACK, sự kiện, reconnect, timeout, thứ tự autosave, khôi phục bài,
 nộp bài sau khi lưu xong, khóa khi hết giờ, mất mạng/reload, heartbeat,
@@ -216,5 +218,24 @@ Test case, dữ liệu, bước chạy và giới hạn tích hợp được mô
 [tests/README.md](tests/README.md). Suite `student-qa.spec.ts` kiểm tra luồng
 đăng nhập → phòng chờ → làm bài → kết quả → đăng xuất ở 320/375/768/1280px,
 bàn phím, chữ 200%, reduced motion và hộp thoại khi xoay ngang. Suite này dùng
-REST/Socket.IO fixtures. Suite E2E tại root có thêm đăng ký/đăng nhập,
-khôi phục cookie session và đăng xuất bằng PostgreSQL/Redis/backend thật.
+REST/Socket.IO fixtures. Suite E2E tại root kiểm tra đăng ký/đăng nhập,
+khôi phục cookie session, toàn luồng thi và đăng xuất bằng
+PostgreSQL/Redis/backend thật.
+
+## Kiểm thử toàn luồng với backend thật
+
+Chạy PostgreSQL/Redis và chuẩn bị database kiểm thử có đủ SQL trong
+`database/init`. Tại root, dùng `pnpm.cmd test:e2e`. Cấu hình tự chạy server
+và Vite, tắt mock Auth/student/teacher. Có thể trỏ `DATABASE_URL` và `REDIS_URL`
+trong terminal sang môi trường QA riêng mà không sửa `.env`.
+
+`tests/e2e/student-live.spec.ts` tạo tài khoản UUID riêng, kiểm tra tạo câu
+hỏi và kỳ thi trên UI giáo viên, công bố, phòng chờ, bắt đầu, bắt buộc
+fullscreen, ba loại câu hỏi, autosave, reload, offline/rejoin, bốn loại log
+trong DB, nộp thủ công, điểm và export phía giáo viên. Hai ca khác kiểm tra
+giáo viên buộc nộp và worker tự chốt sau kỳ thi 60 giây, công bố lời giải.
+Không chặn request bằng fixtures; chỉ dùng SQL để chuẩn bị tài khoản và
+đối chiếu/dọn đúng dữ liệu kiểm thử. Ảnh và trace nằm trong `test-results`.
+
+Giao diện không hiển thị nhãn xem thử hoặc thông tin tài khoản mẫu. Các
+adapter mock vẫn phục vụ test cô lập khi bật rõ bằng biến môi trường.
