@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  fullscreenUnsupportedMessage,
+  supportsExamFullscreen,
+} from '../exam-fullscreen';
 import type { ExamDisconnection, ProctorEvent } from './exam-model';
 import { observeExamDocument } from './proctor-observer';
 
@@ -8,7 +12,10 @@ export function useProctoring(
   connected: boolean,
   disconnection: ExamDisconnection | null,
 ) {
-  const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
+  const [fullscreen, setFullscreen] = useState(
+    document.fullscreenElement === document.documentElement,
+  );
+  const [enteringFullscreen, setEnteringFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState('');
   const [observed, setObserved] = useState(0);
   const [confirmed, setConfirmed] = useState(0);
@@ -44,7 +51,7 @@ export function useProctoring(
     };
   }, []);
   useEffect(() => {
-    if (!enabled) return;
+    // Keep the UI in sync even while submission pauses violation reporting.
     return observeExamDocument(
       document,
       (type) => {
@@ -53,7 +60,8 @@ export function useProctoring(
         setLastEvent(type);
         send(type, new Date().toISOString());
       },
-      setFullscreen,
+      () =>
+        setFullscreen(document.fullscreenElement === document.documentElement),
       (event) => {
         const content = document.querySelector('[data-exam-content]');
         if (!content) return false;
@@ -69,7 +77,7 @@ export function useProctoring(
         );
       },
     );
-  }, [enabled, send]);
+  }, [send]);
   useEffect(() => {
     if (!enabled) {
       handledDisconnect.current = disconnection?.sequence ?? 0;
@@ -98,16 +106,13 @@ export function useProctoring(
   }, [enabled, connected, disconnection, send]);
 
   async function enterFullscreen() {
+    if (!enabledRef.current || enteringFullscreen) return;
     setFullscreenError('');
-    if (
-      !document.fullscreenEnabled ||
-      !document.documentElement.requestFullscreen
-    ) {
-      setFullscreenError(
-        'Trình duyệt hoặc thiết bị chưa hỗ trợ toàn màn hình. Hãy làm theo hướng dẫn của giáo viên.',
-      );
+    if (!supportsExamFullscreen()) {
+      setFullscreenError(fullscreenUnsupportedMessage);
       return;
     }
+    setEnteringFullscreen(true);
     try {
       await document.documentElement.requestFullscreen();
       ownedFullscreen.current = true;
@@ -116,17 +121,20 @@ export function useProctoring(
         ownedFullscreen.current = false;
         return;
       }
-      setFullscreen(true);
+      setFullscreen(document.fullscreenElement === document.documentElement);
     } catch {
       if (alive.current)
         setFullscreenError(
           'Chưa thể bật toàn màn hình. Bạn có thể thử lại bằng nút bên dưới.',
         );
+    } finally {
+      if (alive.current) setEnteringFullscreen(false);
     }
   }
   return {
     fullscreen,
     fullscreenError,
+    enteringFullscreen,
     observed,
     confirmed,
     unconfirmed,

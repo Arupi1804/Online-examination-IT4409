@@ -539,7 +539,7 @@ describe.skipIf(!process.env.DATABASE_URL)('attempts API', () => {
     ];
     for (const app of strangers) expect((await result(app)).status).toBe(404);
 
-    // Exam still running: score only, nothing that gives answers away.
+    // Exam still running: summary only, nothing that gives answers away.
     const running = await result();
     expect(running.status).toBe(200);
     expect(running.body.data).toMatchObject({
@@ -548,6 +548,8 @@ describe.skipIf(!process.env.DATABASE_URL)('attempts API', () => {
       status: 'SUBMITTED',
       score: 1,
       maxScore: 4,
+      answeredCount: 2,
+      questionCount: 3,
       questions: null,
     });
     expect(JSON.stringify(running.body)).not.toContain('isCorrect');

@@ -14,7 +14,7 @@ import { FormField } from '@/components/ui/form-field';
 import { useAuth } from '@/features/auth/useAuth';
 import { getRoomErrorMessage, isRoomAuthError } from './room-errors';
 import { roomCodeSchema } from './room-model';
-import { isRoomMock, roomService } from './room-service';
+import { roomService } from './room-service';
 import { saveRoom } from './room-storage';
 
 export default function JoinRoomPage() {
@@ -139,14 +139,6 @@ export default function JoinRoomPage() {
               </p>
             </form>
           </Card>
-          {isRoomMock && (
-            <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-800">
-              Phòng mô phỏng: <strong className="font-mono">K7M2QX</strong> để
-              chờ, <strong className="font-mono">RUN2AB</strong> để thử chuyển
-              sang làm bài, <strong className="font-mono">ENDED2</strong> để thử
-              phòng đã kết thúc.
-            </p>
-          )}
         </section>
         <aside
           className="rounded-2xl bg-brand-panel p-6 text-white sm:p-8 lg:mt-10"

@@ -341,7 +341,7 @@ export function createMockExamService(): ExamService {
         );
         return {
           ...question,
-          explanation: 'Lời giải mô phỏng cho bài thi mẫu.',
+          explanation: 'Xem các phương án được đánh dấu đúng bên dưới.',
           selectedOptionIds,
           earnedPoints: sameSelection(selectedOptionIds, correctIds)
             ? question.points
@@ -364,6 +364,9 @@ export function createMockExamService(): ExamService {
           0,
         ),
         maxScore: questions.reduce((sum, question) => sum + question.points, 0),
+        answeredCount: questions.filter((q) => q.selectedOptionIds.length > 0)
+          .length,
+        questionCount: questions.length,
         questions:
           Date.now() >= Date.parse(record.paper.endTime) ? questions : null,
       };

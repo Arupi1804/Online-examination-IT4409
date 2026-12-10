@@ -1404,6 +1404,8 @@ components:
         - submittedAt
         - score
         - maxScore
+        - answeredCount
+        - questionCount
         - questions
       properties:
         attemptId:
@@ -1426,6 +1428,14 @@ components:
           $ref: '#/components/schemas/Score'
         maxScore:
           $ref: '#/components/schemas/Score'
+        answeredCount:
+          type: integer
+          minimum: 0
+          description: Số câu có ít nhất một đáp án được lưu khi nộp bài
+        questionCount:
+          type: integer
+          minimum: 0
+          description: Tổng số câu hỏi của kỳ thi
         questions:
           type: array
           nullable: true

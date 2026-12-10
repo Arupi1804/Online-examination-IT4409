@@ -4,6 +4,23 @@ Chạy lệnh PowerShell tại root repository. Dùng Node 20.19.5 và pnpm 10.1
 Các ca dưới đây là tài liệu QA chung của frontend, có thể dùng lại sau mỗi lần
 tích hợp; kết quả một lần chạy không thay cho kết quả trên staging.
 
+## Kết quả kiểm chứng ngày 09/12/2026
+
+Trên nhánh `feat/test_fe_student`, Chromium chạy đạt:
+
+- 7/7 E2E với Express/Socket.IO, PostgreSQL và Redis thật: tạo đề, công bố,
+  phòng chờ, fullscreen, ba loại câu, autosave/reload/offline, bốn loại log,
+  nộp thủ công, buộc nộp, hết giờ, kết quả và export XLSX/PDF.
+- 44/44 E2E hồi quy frontend: lỗi/timeout/rejoin, heartbeat thiếu ACK,
+  fullscreen bị từ chối/không hỗ trợ, responsive, bàn phím và giao diện giáo viên.
+- `pnpm.cmd check`: lint, định dạng, TypeScript, 164 test Vitest và 7 test
+  realtime đều đạt; production build thành công. Các nhóm integration có
+  cấu hình database/Redis thật, không bị skip.
+
+Database QA tạm được tạo riêng và dọn sau kiểm thử; không sửa `.env` hoặc
+schema/dữ liệu của database hiện có. Ảnh của luồng backend thật ở root
+`test-results/student-live-*/`, report hồi quy ở `apps/client/playwright-report`.
+
 ## Các mức kiểm tra
 
 - `pnpm.cmd --filter @online-exam/client check`: lint, TypeScript, unit test và
@@ -11,10 +28,12 @@ tích hợp; kết quả một lần chạy không thay cho kết quả trên st
 - `pnpm.cmd --filter @online-exam/client test:e2e`: giao diện thật trên trình duyệt,
   REST bị chặn bằng Playwright fixtures và Socket.IO test server tại `/exam`.
   Không khởi động backend dự án; cần để trống cổng 5174 và 5190.
-- `pnpm.cmd test:e2e`: smoke test qua Vite proxy, Express, PostgreSQL và Redis thật.
+- `pnpm.cmd test:e2e`: toàn luồng qua Vite proxy, Express, PostgreSQL và Redis thật.
   Cần `.env` hợp lệ, database đã có schema theo `database/README.md` và cổng
-  3000/5173 còn trống. Test đăng ký tạo email UUID riêng, thu hồi session và xóa
-  đúng tài khoản đó trong bước dọn dẹp. Dùng database phát triển/kiểm thử.
+  3000/5173 còn trống. Test tạo email UUID riêng, thu hồi session và xóa đúng
+  dữ liệu đã tạo trong bước dọn dẹp. Dùng database phát triển/kiểm thử. Hai
+  suite trình duyệt cần chạy lần lượt để các lần vào/thoát fullscreen không
+  ảnh hưởng lẫn nhau.
 - `pnpm.cmd check`: kiểm tra cả workspace. Đặt `AUTH_DATABASE_URL` và
   `AUTH_REDIS_URL` trỏ đến database/Redis kiểm thử để chạy các integration test
   Auth; nếu thiếu, Vitest bỏ qua các nhóm tương ứng. Test Questions đọc
@@ -132,7 +151,10 @@ Nguồn: [exam.spec.ts](e2e/exam.spec.ts) và
 [week5.test.ts](week5.test.ts). REST và Socket.IO dùng fixtures.
 
 - Chuyển tab/thoát fullscreen: giữ các ca đã có; chuyển trạng thái lặp
-  không tạo log trùng; hết giờ dừng quan sát.
+  không tạo log trùng; hết giờ dừng quan sát. Trước khi làm bài và sau mỗi
+  lần thoát/reload, hộp thoại yêu cầu fullscreen khóa đáp án và nộp bài.
+  Escape không bỏ qua hộp thoại; bị từ chối/không hỗ trợ phải tiếp tục khóa,
+  vào lại fullscreen mới làm tiếp, giữ nguyên lựa chọn trước đó.
 - Sao chép/cắt/dán: chỉ thao tác trong khung câu hỏi tạo `COPY_PASTE`;
   thao tác ngoài khung không tạo log. Payload chỉ có ID bài, loại sự kiện
   và clientAt; không có nội dung clipboard. Thao tác mặc định vẫn hoạt động,
@@ -153,7 +175,30 @@ Nguồn: [exam.spec.ts](e2e/exam.spec.ts) và
 Các ca clipboard tự động phát DOM events với vùng chọn thật trong trang;
 không truy cập clipboard hệ điều hành. Khi kiểm thử thủ công, thử thêm
 phím tắt và menu ngữ cảnh trên các trình duyệt nhóm hỗ trợ. Đối chiếu cả
-bốn loại với `proctor_logs` sau khi handler realtime của #3 được tích hợp.
+bốn loại với `proctor_logs` trên backend thật.
+
+### QA-STUDENT-LIVE — backend thật
+
+Nguồn: [student-live.spec.ts](../../../tests/e2e/student-live.spec.ts). Chạy
+`pnpm.cmd test:e2e` tại root với PostgreSQL/Redis và database kiểm thử đủ SQL.
+Cấu hình tự bật API thật cho cả giáo viên và thí sinh, không dùng HTTP/WS
+fixtures. Test tạo các tài khoản UUID riêng và dọn đúng dữ liệu đó.
+
+1. Giáo viên tạo câu SINGLE/MULTIPLE/TRUE_FALSE, tạo kỳ thi và công bố qua UI.
+2. Thí sinh nhập mã, chờ; giáo viên bắt đầu qua Socket.IO thật. Phòng chờ
+   không tạo attempt; trang làm bài chỉ có một attempt sau cả reload/rejoin.
+3. Kiểm tra khóa trước fullscreen, Escape không bỏ qua, thoát fullscreen
+   khóa lại, vào lại tiếp tục được. Đối chiếu `FULLSCREEN_EXIT` trong DB.
+4. Chọn/lưu ba loại câu; reload; offline đổi đáp án, reconnect và đồng bộ.
+   Kiểm tra `DISCONNECT`, `COPY_PASTE`, `TAB_BLUR` lưu vào `proctor_logs` thật.
+5. Nộp thủ công: điểm khớp đáp án đã lưu, chi tiết ẩn khi kỳ thi chưa kết
+   thúc; giáo viên xem kết quả và export XLSX/PDF; tải lại vẫn đúng kết quả.
+6. Hai ca riêng kiểm tra giáo viên buộc nộp và worker tự chốt khi hết kỳ thi
+   60 giây, hiển thị đáp án/lời giải sau công bố.
+
+SQL chỉ dùng chuẩn bị tài khoản, đối chiếu và dọn dữ liệu test. Thao tác
+chuyển tab/clipboard được phát bằng DOM events; không đọc clipboard hệ
+điều hành. Kết quả test ở root `test-results`, gồm ảnh và trace khi lỗi.
 
 ## Hồi quy và kiểm thử tích hợp tiếp theo
 
@@ -163,8 +208,8 @@ validation, timeout, mất phiên, reconnect/rejoin, autosave tuần tự, tải
 khi offline, khóa lúc hết giờ, heartbeat, chuyển tab/fullscreen, đáp án chưa
 công bố và lỗi result. Chạy toàn bộ suite khi sửa luồng thí sinh.
 
-Khi backend nghiệp vụ được tích hợp vào `dev`, chạy lại các tình huống sau
-với hai trình duyệt/tài khoản giáo viên và thí sinh, ghi browser/viewport,
+Khi kiểm thử thủ công bổ sung, chạy lại các tình huống sau với hai
+trình duyệt/tài khoản giáo viên và thí sinh, ghi browser/viewport,
 commit, bước tái hiện, kỳ vọng, thực tế và ảnh/trace nếu lỗi:
 
 - Phòng: giáo viên tạo/phát mã; thí sinh nhập mã hợp lệ/sai/đã kết thúc;
@@ -180,9 +225,8 @@ commit, bước tái hiện, kỳ vọng, thực tế và ảnh/trace nếu lỗ
 - Phiên và giám sát: đăng nhập thiết bị khác, session hết hạn, chuyển tab,
   vào/thoát fullscreen; đối chiếu log/heartbeat trên server.
 
-Sau khi merge `dev`, backend có Auth, Questions, CRUD/publish/join của Exams
-và xác thực namespace. Các route tạo/lưu/nộp bài làm, lấy kết quả và handler
-realtime tương ứng chưa được mount. Luồng kỳ thi dùng fixtures chưa được
-tính là đạt tích hợp thật.
+Backend hiện đã mount Auth, Questions, Exams, Attempts, Results và handler
+realtime. Suite tại root kiểm thử toàn luồng thật; suite trong client tiếp
+tục dùng fixtures để kiểm tra các trường hợp lỗi/timeout có kiểm soát.
 Cũng cần kiểm tra Chrome/Firefox/Safari, thiết bị cảm ứng và trình đọc màn
 hình thực tế trước khi chốt QA toàn hệ thống.

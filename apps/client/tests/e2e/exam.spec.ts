@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { ViolationType, WS_NAMESPACE } from '@online-exam/shared';
+import { enterExamFullscreen } from '../fixtures/fullscreen';
 import {
   buildPaper,
   examId,
@@ -291,8 +292,9 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-async function openExam(page: Page) {
+async function openExam(page: Page, fullscreen = true) {
   await page.goto(`/exam/${examId}/take`);
+  if (fullscreen) await enterExamFullscreen(page);
   await expect(
     page.getByRole('heading', { name: 'Bài thi của bạn', exact: true }),
   ).toBeVisible();
@@ -372,6 +374,7 @@ test('student answers all question types, clears choices, flags questions and re
   await page.getByRole('radio', { name: 'Đúng', exact: true }).check();
   await saved(page);
   await page.reload();
+  await enterExamFullscreen(page);
   await expect(
     page.getByRole('radio', { name: 'Đúng', exact: true }),
   ).toBeChecked();
@@ -571,6 +574,7 @@ test('mobile questions and submission dialog fit and open errors offer a clear r
   await expect(page.getByRole('alert')).toContainText('hết số lượt');
   startError = null;
   await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
+  await enterExamFullscreen(page);
   await expect(
     page.getByRole('heading', { name: 'Bài thi của bạn', exact: true }),
   ).toBeVisible();
@@ -653,6 +657,7 @@ test('pending answers survive a page reload and are reconciled before replay', a
   recoverPaused = true;
   await context.setOffline(false);
   await page.reload();
+  await enterExamFullscreen(page);
   await expect(
     page.getByRole('radio', { name: 'DELETE', exact: true }),
   ).toBeChecked();
@@ -719,9 +724,6 @@ test('proctoring sends heartbeat, deduplicates hidden transitions and records ac
   await expect
     .poll(() => violations.filter((event) => event.type === 'TAB_BLUR').length)
     .toBe(2);
-  await page
-    .getByRole('button', { name: 'Vào toàn màn hình', exact: true })
-    .click();
   await expect(
     page.getByRole('button', { name: 'Đang toàn màn hình', exact: true }),
   ).toBeVisible();
@@ -733,6 +735,8 @@ test('proctoring sends heartbeat, deduplicates hidden transitions and records ac
     )
     .toBe(1);
   expect(violations).toHaveLength(3);
+  await expect(page.locator('input[type="radio"]').first()).toBeDisabled();
+  await enterExamFullscreen(page);
   await expect(
     page.getByText(/3 sự kiện, 3 đã được máy chủ xác nhận/),
   ).toBeVisible();
@@ -924,6 +928,7 @@ test('initial join, deliberate reconnect and logout never create a disconnect vi
 }) => {
   recoverPaused = true;
   await page.goto(`/exam/${examId}/take`);
+  await enterExamFullscreen(page);
   await expect.poll(() => recoverCallbacks.length).toBeGreaterThan(0);
   await page
     .getByRole('button', { name: 'Thử kết nối lại', exact: true })
@@ -967,28 +972,156 @@ test('pending disconnect and clipboard events are not reported after the deadlin
   expect(submits).toBe(0);
 });
 
-test('unsupported fullscreen is explained and expired exams stop reporting browser events', async ({
+test('fullscreen is required before answers and submission, and refusal keeps the exam locked', async ({
   page,
 }) => {
-  paper = buildPaper(2, offset);
+  await openExam(page, false);
+  const gate = page.getByRole('dialog', { name: 'Cần bật toàn màn hình' });
+  await expect(gate).toBeVisible();
+  await expect(page.locator('input[type="radio"]').first()).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(gate).toBeVisible();
+  const enter = gate.getByRole('button', {
+    name: 'Vào toàn màn hình để làm bài',
+  });
+  await page.evaluate(() => {
+    const original = document.documentElement.requestFullscreen;
+    Object.defineProperty(document.documentElement, 'requestFullscreen', {
+      configurable: true,
+      value() {
+        Object.defineProperty(document.documentElement, 'requestFullscreen', {
+          configurable: true,
+          value: original,
+        });
+        return Promise.reject(new Error('Fullscreen denied'));
+      },
+    });
+  });
+  await enter.click();
+  await expect(gate.getByRole('alert')).toContainText(
+    'Chưa thể bật toàn màn hình',
+  );
+  await expect(page.locator('input[type="radio"]').first()).toBeDisabled();
+  expect(submits).toBe(0);
+  expect(violations).toHaveLength(0);
+  await enterExamFullscreen(page);
+  await page.getByRole('radio', { name: 'GET', exact: true }).check();
+  await saved(page);
+  await page.getByRole('button', { name: 'Nộp bài', exact: true }).click();
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(gate).toBeVisible();
+  await expect(
+    page.locator('dialog[aria-labelledby="submit-title"] button').last(),
+  ).toBeDisabled();
+  await enterExamFullscreen(page);
+  await page
+    .getByRole('button', { name: 'Tiếp tục làm bài', exact: true })
+    .click();
+  await expect(
+    page.getByRole('radio', { name: 'GET', exact: true }),
+  ).toBeChecked();
+  expect(submits).toBe(0);
+});
+
+test('a failed submission after exiting fullscreen requires re-entry and allows editing and retrying', async ({
+  page,
+}) => {
   await openExam(page);
-  await page.evaluate(() =>
+  await page.getByRole('radio', { name: 'GET', exact: true }).check();
+  await saved(page);
+
+  let releaseSubmit!: () => void;
+  const holdSubmit = new Promise<void>((resolve) => {
+    releaseSubmit = resolve;
+  });
+  const submitPath = `**/api/v1/attempts/${attemptId}/submit`;
+  await page.route(
+    submitPath,
+    async (route) => {
+      await holdSubmit;
+      await route.fulfill({
+        status: 500,
+        json: { error: { code: 'INTERNAL_ERROR', message: 'Fixture' } },
+      });
+    },
+    { times: 1 },
+  );
+
+  await page.getByRole('button', { name: 'Nộp bài', exact: true }).click();
+  const confirm = page.getByRole('button', { name: 'Xác nhận nộp bài' });
+  const gate = page.getByRole('dialog', { name: 'Cần bật toàn màn hình' });
+  try {
+    const request = page.waitForRequest(submitPath);
+    await confirm.click();
+    await request;
+    await expect(
+      page.getByRole('button', { name: 'Đang nộp bài...' }),
+    ).toBeDisabled();
+    await page.evaluate(async () => {
+      const exited = new Promise<Event>((resolve) =>
+        document.addEventListener('fullscreenchange', resolve, { once: true }),
+      );
+      await document.exitFullscreen();
+      await exited;
+    });
+    await expect(gate).toHaveCount(0);
+  } finally {
+    releaseSubmit();
+  }
+
+  await expect(gate).toBeVisible();
+  await expect(page.locator('input[type="radio"]').first()).toBeDisabled();
+  await expect(confirm).toBeDisabled();
+  await enterExamFullscreen(page);
+  await expect(page.getByRole('alert')).toContainText(
+    'Chưa thể hoàn tất thao tác',
+  );
+  await page.getByRole('button', { name: 'Tiếp tục làm bài' }).click();
+  await expect(
+    page.getByRole('radio', { name: 'GET', exact: true }),
+  ).toBeChecked();
+  await page.getByRole('radio', { name: 'POST', exact: true }).check();
+  await saved(page);
+  expect(answers.get(qid(1))?.selectedOptionIds).toEqual([oid(12)]);
+  await page.getByRole('button', { name: 'Nộp bài', exact: true }).click();
+  await confirm.click();
+  await expect(
+    page.getByRole('heading', { name: 'Kết quả bài thi' }),
+  ).toBeVisible();
+  expect(submits).toBe(1);
+  expect(
+    violations.filter((event) => event.type === 'FULLSCREEN_EXIT'),
+  ).toHaveLength(0);
+});
+
+test('opening a take URL without fullscreen support does not create an attempt', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
     Object.defineProperty(document, 'fullscreenEnabled', {
       configurable: true,
       get: () => false,
     }),
   );
-  await page
-    .getByRole('button', { name: 'Vào toàn màn hình', exact: true })
-    .click();
+  await page.goto(`/exam/${examId}/take`);
   await expect(
-    page.getByText('Trình duyệt hoặc thiết bị chưa hỗ trợ toàn màn hình.', {
-      exact: false,
-    }),
+    page.getByRole('heading', { name: 'Chưa thể mở bài thi' }),
   ).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText(
+    'Trình duyệt hoặc thiết bị chưa hỗ trợ toàn màn hình.',
+  );
   await expect(
-    page.getByRole('radio', { name: 'GET', exact: true }),
-  ).toBeDisabled({ timeout: 5000 });
+    page.getByRole('link', { name: 'Về trang nhập mã' }),
+  ).toHaveAttribute('href', '/join');
+  expect(starts).toBe(0);
+});
+
+test('expired exams stop reporting browser events', async ({ page }) => {
+  paper = buildPaper(2, offset);
+  await openExam(page, false);
+  await expect(page.getByTestId('exam-timer')).toHaveText('00:00', {
+    timeout: 7000,
+  });
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', {
       configurable: true,
@@ -1006,6 +1139,12 @@ test('result shows server grades immediately, conceals unpublished answers and r
   await openExam(page);
   await page.getByRole('radio', { name: 'GET', exact: true }).check();
   await saved(page);
+  await page.getByRole('button', { name: 'Câu tiếp', exact: true }).click();
+  await page.getByRole('checkbox', { name: '200 OK', exact: true }).check();
+  await page
+    .getByRole('checkbox', { name: '404 Not Found', exact: true })
+    .check();
+  await saved(page);
   await page.getByRole('button', { name: 'Nộp bài', exact: true }).click();
   await page
     .getByRole('dialog')
@@ -1015,6 +1154,9 @@ test('result shows server grades immediately, conceals unpublished answers and r
     `/exam/${examId}/results?attemptId=${attemptId}`,
   );
   await expect(page.getByTestId('result-score')).toHaveText('1/ 3');
+  await expect(page.getByTestId('result-answered')).toHaveText(
+    'Số câu đã làm 2 / 3',
+  );
   await expect(
     page.getByRole('heading', {
       name: 'Chi tiết đáp án chưa được công bố',
@@ -1035,6 +1177,9 @@ test('result shows server grades immediately, conceals unpublished answers and r
   await expect(
     page.getByRole('heading', { name: 'Xem lại từng câu', exact: true }),
   ).toBeVisible();
+  await expect(page.getByTestId('result-answered')).toHaveText(
+    'Số câu đã làm 2 / 3',
+  );
   expect(resultRequests).toBeGreaterThan(before);
   expect(starts).toBe(1);
   expect(submits).toBe(1);

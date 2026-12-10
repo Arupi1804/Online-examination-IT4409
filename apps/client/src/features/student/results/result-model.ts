@@ -41,11 +41,14 @@ export const attemptResultSchema = z
     submittedAt: isoTime,
     score: z.number().finite().nonnegative(),
     maxScore: z.number().finite().nonnegative(),
+    answeredCount: z.number().int().nonnegative(),
+    questionCount: z.number().int().nonnegative(),
     questions: z.array(resultQuestionSchema).nullable(),
   })
   .superRefine((result, ctx) => {
     if (
       result.score > result.maxScore ||
+      result.answeredCount > result.questionCount ||
       Date.parse(result.submittedAt) < Date.parse(result.startedAt) ||
       (result.questions &&
         new Set(result.questions.map((question) => question.questionId))

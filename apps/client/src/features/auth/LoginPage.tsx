@@ -12,7 +12,6 @@ import { ApiError } from '@/services/api';
 import { AuthLayout } from './AuthLayout';
 import { PasswordField } from './PasswordField';
 import { useAuth } from './useAuth';
-import { isAuthMock } from './auth-service';
 import { getAuthErrorMessage } from './auth-errors';
 import { validateAuthForm } from './validation';
 import type {
@@ -117,17 +116,6 @@ function AuthForm({
       submittingRef.current = false;
       setSubmitting(false);
     }
-  }
-  function fillDemo() {
-    setValues({
-      name: '',
-      email: 'student1@test.com',
-      password: 'Test@1234',
-      confirmPassword: '',
-    });
-    setErrors({});
-    setSubmitError('');
-    formRef.current?.querySelector<HTMLInputElement>('#email')?.focus();
   }
   return (
     <>
@@ -280,40 +268,6 @@ function AuthForm({
           {registering ? 'Đăng nhập' : 'Đăng ký ngay'}
         </Button>
       </p>
-      {isAuthMock && (
-        <details className="mt-8 rounded-xl border border-dashed bg-background p-4 text-xs text-muted-foreground">
-          <summary className="cursor-pointer font-medium text-foreground">
-            Tài khoản dùng thử
-          </summary>
-          <div className="mt-3 space-y-2 leading-5">
-            <p>
-              Email:{' '}
-              <span className="font-medium text-foreground">
-                student1@test.com
-              </span>
-              <br />
-              Mật khẩu:{' '}
-              <span className="font-medium text-foreground">Test@1234</span>
-            </p>
-            <p>
-              Dữ liệu mô phỏng trên trình duyệt. Tài khoản mới mất khi tải lại
-              trang.
-            </p>
-            {!registering && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={fillDemo}
-                disabled={busy}
-                className="mt-1 w-full bg-card"
-              >
-                Điền tài khoản thí sinh
-              </Button>
-            )}
-          </div>
-        </details>
-      )}
     </>
   );
 }

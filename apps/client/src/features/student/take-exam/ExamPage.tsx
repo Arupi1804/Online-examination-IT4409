@@ -20,8 +20,10 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useAuth } from '@/features/auth/useAuth';
-import { examService, isExamMock } from './exam-service';
+import { supportsExamFullscreen } from '../exam-fullscreen';
+import { examService } from './exam-service';
 import {
+  ExamError,
   getExamErrorMessage,
   isExamAuthError,
   hasExamErrorCode,
@@ -39,6 +41,7 @@ import { ProctorPanel } from './ProctorPanel';
 import { QuestionCard } from './QuestionCard';
 import { SubmitExamDialog } from './SubmitExamDialog';
 import { UnsavedAnswersDialog } from './UnsavedAnswersDialog';
+import { FullscreenRequiredDialog } from './FullscreenRequiredDialog';
 import type { StudentOutletContext } from '@/components/layout/student-outlet';
 
 export default function ExamPage() {
@@ -49,10 +52,15 @@ export default function ExamPage() {
   const [attempt, setAttempt] = useState(0);
   const [resultAttempt, setResultAttempt] = useState<string | null>(null);
   useEffect(() => {
-    let active = true;
     setLoaded(null);
     setError(null);
     setResultAttempt(null);
+    // A direct link or reload can skip the waiting room's capability check.
+    if (!supportsExamFullscreen()) {
+      setError(new ExamError('FULLSCREEN_UNSUPPORTED'));
+      return;
+    }
+    let active = true;
     examService
       .start(user!.id, examId)
       .then((result) => {
@@ -166,7 +174,6 @@ function ExamWorkspace({
     (question) => session.answers[question.questionId]?.length,
   ).length;
   const expired = remaining === 0 || session.closed;
-  const disabled = expired || session.fatalError !== null || session.submitting;
   const proctor = useProctoring(
     !expired &&
       !session.receipt &&
@@ -176,6 +183,17 @@ function ExamWorkspace({
     session.connected && session.browserOnline,
     session.disconnection,
   );
+  const fullscreenRequired =
+    !expired &&
+    !session.receipt &&
+    session.fatalError === null &&
+    !session.submitting &&
+    !proctor.fullscreen;
+  const disabled =
+    expired ||
+    session.fatalError !== null ||
+    session.submitting ||
+    !proctor.fullscreen;
   const submitDisabled =
     disabled || !session.connected || !session.browserOnline;
   const { beforeLogout } = useOutletContext<StudentOutletContext>();
@@ -261,12 +279,6 @@ function ExamWorkspace({
           </div>
         </div>
       </header>
-      {isExamMock && (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-800">
-          Bài thi mô phỏng · Đáp án và thời gian được lưu riêng trên trình duyệt
-          để thử giao diện.
-        </p>
-      )}
       {(!session.browserOnline || !session.connected) && !session.receipt && (
         <section
           data-testid="network-status"
@@ -411,7 +423,10 @@ function ExamWorkspace({
           flagged={flagged}
           disabled={disabled}
           saveStatus={session.statuses[question.questionId] ?? 'saved'}
-          onChoose={(value) => session.choose(question.questionId, value)}
+          onChoose={(value) => {
+            if (document.fullscreenElement === document.documentElement)
+              session.choose(question.questionId, value);
+          }}
           onFlag={() =>
             setUI((current) => ({
               ...current,
@@ -537,13 +552,15 @@ function ExamWorkspace({
           disabled={
             expired ||
             session.fatalError !== null ||
+            !proctor.fullscreen ||
             !session.connected ||
             !session.browserOnline
           }
           error={session.submitError}
           onClose={() => setConfirming(false)}
           onConfirm={() => {
-            void session.submit();
+            if (document.fullscreenElement === document.documentElement)
+              void session.submit();
           }}
           onRetry={session.retrySaving}
         />
@@ -557,6 +574,15 @@ function ExamWorkspace({
           onLeave={() => {
             session.discardPending();
             blocker.proceed();
+          }}
+        />
+      )}
+      {fullscreenRequired && (
+        <FullscreenRequiredDialog
+          error={proctor.fullscreenError}
+          entering={proctor.enteringFullscreen}
+          onEnter={() => {
+            void proctor.enterFullscreen();
           }}
         />
       )}
