@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  fullscreenUnsupportedMessage,
+  supportsExamFullscreen,
+} from '../exam-fullscreen';
 import type { ExamDisconnection, ProctorEvent } from './exam-model';
 import { observeExamDocument } from './proctor-observer';
 
@@ -47,7 +51,7 @@ export function useProctoring(
     };
   }, []);
   useEffect(() => {
-    if (!enabled) return;
+    // Keep the UI in sync even while submission pauses violation reporting.
     return observeExamDocument(
       document,
       (type) => {
@@ -73,7 +77,7 @@ export function useProctoring(
         );
       },
     );
-  }, [enabled, send]);
+  }, [send]);
   useEffect(() => {
     if (!enabled) {
       handledDisconnect.current = disconnection?.sequence ?? 0;
@@ -104,13 +108,8 @@ export function useProctoring(
   async function enterFullscreen() {
     if (!enabledRef.current || enteringFullscreen) return;
     setFullscreenError('');
-    if (
-      !document.fullscreenEnabled ||
-      !document.documentElement.requestFullscreen
-    ) {
-      setFullscreenError(
-        'Trình duyệt hoặc thiết bị chưa hỗ trợ toàn màn hình. Hãy dùng trình duyệt có hỗ trợ để làm bài và báo giáo viên nếu cần trợ giúp.',
-      );
+    if (!supportsExamFullscreen()) {
+      setFullscreenError(fullscreenUnsupportedMessage);
       return;
     }
     setEnteringFullscreen(true);

@@ -1,5 +1,6 @@
 import { ZodError } from 'zod';
 import { ApiError } from '../../../services/api.ts';
+import { fullscreenUnsupportedMessage } from '../exam-fullscreen.ts';
 import {
   getRoomErrorMessage,
   isRoomAuthError,
@@ -35,6 +36,7 @@ export function getExamErrorMessage(error: unknown): string {
     error instanceof RoomError
   ) {
     const messages: Record<string, string> = {
+      FULLSCREEN_UNSUPPORTED: fullscreenUnsupportedMessage,
       ATTEMPT_LIMIT_REACHED:
         'Bạn đã sử dụng hết số lượt làm bài của kỳ thi này.',
       EXAM_NOT_STARTED: 'Kỳ thi chưa bắt đầu. Bạn hãy quay lại phòng chờ.',

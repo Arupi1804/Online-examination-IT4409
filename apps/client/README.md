@@ -173,14 +173,16 @@ tiếp chỉ tạo một sự kiện gián đoạn cho đến khi nhận ACK hea
 thêm log mất ACK. Cờ gộp này được giữ qua cả thao tác kết nối lại; chỉ một
 heartbeat được xác nhận thành công mới bắt đầu chu kỳ theo dõi tiếp theo.
 
-Toàn màn hình là bắt buộc khi làm bài. Hộp thoại yêu cầu bật toàn màn hình
-chỉ đóng khi Fullscreen API xác nhận toàn bộ trang đã vào fullscreen. Escape
-không bỏ qua yêu cầu; trình duyệt không hỗ trợ hoặc từ chối sẽ có thông báo,
-giữ khóa đáp án/nộp bài và cho thử lại hoặc về trang nhập mã. Khi thoát
-fullscreen, UI ghi `FULLSCREEN_EXIT`, khóa thao tác và yêu cầu vào lại; đáp án
-đã chọn được giữ nguyên. Đồng hồ và autosave đang gửi vẫn chạy, không gia hạn
-hay tự nộp vì thoát fullscreen. Khi tải lại trang phải bật fullscreen lại.
-Giám sát dừng khi hết giờ, đang nộp hoặc bài đã được chốt.
+Toàn màn hình là bắt buộc khi làm bài. Phòng chờ kiểm tra trình duyệt có hỗ
+trợ toàn màn hình và trang làm bài kiểm tra lại trước khi gọi API mở lượt thi.
+Hộp thoại yêu cầu bật toàn màn hình chỉ đóng khi toàn bộ trang đã vào
+fullscreen. Escape không bỏ qua yêu cầu. Nếu trình duyệt từ chối, thí sinh có
+thể thử lại hoặc về trang nhập mã. Khi thoát fullscreen trong lúc làm bài,
+giao diện ghi `FULLSCREEN_EXIT`, khóa thao tác và yêu cầu vào lại. Đáp án đã
+chọn được giữ nguyên, đồng hồ và autosave đang gửi vẫn chạy.
+Ghi vi phạm tạm dừng khi đang nộp, nhưng trạng thái toàn màn hình vẫn cập
+nhật để yêu cầu vào lại nếu nộp thất bại. Khi tải lại trang phải bật toàn
+màn hình lại.
 
 `proctor:heartbeat` gửi sau khi rejoin và mỗi 10 giây khi bài còn thời gian.
 UI phân biệt số sự kiện phát hiện trên thiết bị với số đã nhận ACK từ server.

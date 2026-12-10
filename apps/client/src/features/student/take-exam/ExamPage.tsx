@@ -20,8 +20,10 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useAuth } from '@/features/auth/useAuth';
+import { supportsExamFullscreen } from '../exam-fullscreen';
 import { examService } from './exam-service';
 import {
+  ExamError,
   getExamErrorMessage,
   isExamAuthError,
   hasExamErrorCode,
@@ -50,10 +52,15 @@ export default function ExamPage() {
   const [attempt, setAttempt] = useState(0);
   const [resultAttempt, setResultAttempt] = useState<string | null>(null);
   useEffect(() => {
-    let active = true;
     setLoaded(null);
     setError(null);
     setResultAttempt(null);
+    // A direct link or reload can skip the waiting room's capability check.
+    if (!supportsExamFullscreen()) {
+      setError(new ExamError('FULLSCREEN_UNSUPPORTED'));
+      return;
+    }
+    let active = true;
     examService
       .start(user!.id, examId)
       .then((result) => {

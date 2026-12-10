@@ -315,6 +315,29 @@ test('transport reconnect rejoins and recovers a start event missed while discon
   expect(joins.length).toBeGreaterThan(restoredJoins);
 });
 
+test('the waiting room warns about missing fullscreen support and does not start an attempt', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(document, 'fullscreenEnabled', {
+      configurable: true,
+      value: false,
+    }),
+  );
+  await joinRoom(page);
+  const warning = page.getByRole('alert');
+  await expect(warning).toContainText('chưa hỗ trợ toàn màn hình');
+
+  status = 'RUNNING';
+  io.of(WS_NAMESPACE).emit('exam:started', clock());
+  await expect(
+    page.getByRole('heading', { name: 'Kỳ thi đã bắt đầu' }),
+  ).toBeVisible();
+  await expect(warning).toContainText('chưa hỗ trợ toàn màn hình');
+  await expect(page).toHaveURL(`/exam/${examId}/waiting`);
+  expect(restRequests).not.toContain(`/api/v1/exams/${examId}/attempts`);
+});
+
 test('arriving after the exam starts enters the take route after realtime confirmation', async ({
   page,
 }) => {
