@@ -142,6 +142,15 @@ test('real teacher creates and publishes an exam; student completes all question
 }, testInfo) => {
   test.setTimeout(120000);
   const studentContext = await browser.newContext({ baseURL });
+  // Chromium can hide the student page while Playwright uses the teacher page.
+  // Control visibility from the first navigation (including reloads) so only
+  // the transition exercised below can contribute to the TAB_BLUR assertion.
+  await studentContext.addInitScript(() => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+  });
   const student = await studentContext.newPage();
   const errors: string[] = [];
   teacher.on('pageerror', (error) => errors.push(error.message));
