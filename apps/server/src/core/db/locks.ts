@@ -9,6 +9,16 @@ export async function lockAttempt(
   await tx.$queryRaw`SELECT id FROM attempts WHERE id = ${attemptId}::uuid FOR UPDATE`;
 }
 
+export async function lockAnyExam(
+  tx: Prisma.TransactionClient,
+  examId: string,
+): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM exams WHERE id = ${examId}::uuid FOR UPDATE
+  `;
+  return rows.length > 0;
+}
+
 export async function lockExpiredExam(
   tx: Prisma.TransactionClient,
   examId: string,

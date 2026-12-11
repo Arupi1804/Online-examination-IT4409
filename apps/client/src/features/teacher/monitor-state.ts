@@ -6,6 +6,7 @@ export type MonitorState = {
   connection: 'connecting' | 'connected' | 'reconnecting' | 'error';
   students: Record<string, StudentUpdate>;
   endTime: string | null;
+  ended: boolean;
   offset: number;
   error: string;
 };
@@ -25,6 +26,7 @@ export type MonitorAction =
       serverTime?: string;
     }
   | { type: 'student'; roomId: string; value: StudentUpdate }
+  | { type: 'ended'; roomId: string }
   | {
       type: 'clock';
       roomId: string;
@@ -39,6 +41,7 @@ export const initialMonitorState: MonitorState = {
   connection: 'connecting',
   students: {},
   endTime: null,
+  ended: false,
   offset: 0,
   error: '',
 };
@@ -96,6 +99,8 @@ export function monitorReducer(
       },
     };
   }
+
+  if (action.type === 'ended') return { ...state, ended: true };
 
   return {
     ...state,

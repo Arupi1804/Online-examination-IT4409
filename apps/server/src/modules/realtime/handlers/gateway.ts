@@ -11,6 +11,7 @@ import {
 import { RealtimeError } from '../errors.js';
 import type { AuthSessions } from '../../auth/session.js';
 import type { Principal } from '../../auth/types.js';
+import { clock } from '../services/repository.js';
 import { RealtimeService } from '../services/service.js';
 
 type SocketWithPrincipal = Socket & {
@@ -81,6 +82,14 @@ export function createRealtimeGateway(options: GatewayOptions) {
     namespace
       .to(`monitor:${update.examId}`)
       .emit(serverEvents.studentUpdate, update);
+  }
+
+  async function finishIfAllSubmitted(examId: string): Promise<boolean> {
+    const exam = await service.finishIfAllSubmitted(examId);
+    if (!exam) return false;
+    namespace.to(`exam:${examId}`).emit(serverEvents.examEnded, clock(exam));
+    onScheduleChanged?.(examId);
+    return true;
   }
 
   // Tạo handler cho một socket đã xác thực thành công
@@ -186,6 +195,14 @@ export function createRealtimeGateway(options: GatewayOptions) {
             error,
           });
         }
+        try {
+          await finishIfAllSubmitted(submitted.examId);
+        } catch (error) {
+          logger.error('Exam completion check failed after submission', {
+            examId: submitted.examId,
+            error,
+          });
+        }
       }
       return { submitted: submitted !== null, attempt: submitted };
     });
@@ -247,6 +264,7 @@ export function createRealtimeGateway(options: GatewayOptions) {
     emitSubmitted,
     emitStudentUpdate,
     emitTimerSync,
+    finishIfAllSubmitted,
 
     // Only detach realtime handlers; bootstrap owns Socket.IO shutdown.
     close() {

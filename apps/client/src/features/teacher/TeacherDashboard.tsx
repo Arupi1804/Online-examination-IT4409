@@ -380,6 +380,10 @@ export default function TeacherDashboard() {
   const exams = examsQ.data || [];
   const selectedExam = exams.find((x) => x.id === selectedExamId) || null;
   const monitor = useExamMonitor(path.includes('/room') ? selectedExam : null);
+  useEffect(() => {
+    if (monitor.ended)
+      void qc.invalidateQueries({ queryKey: teacherQueryKey(teacherId) });
+  }, [monitor.ended, qc, teacherId]);
   const resultsQ = useQuery({
     queryKey: [...teacherKey, 'results', selectedExam?.id],
     queryFn: () => teacherService.results(selectedExam!.id),
@@ -424,14 +428,18 @@ export default function TeacherDashboard() {
   const violationCount = students.reduce((n, s) => n + s.violationCount, 0);
   const [tick, setTick] = useState(performance.now());
   useEffect(() => {
+    if (monitor.ended || selectedExam?.status === 'ENDED') return;
     const timer = setInterval(() => setTick(performance.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
-  const remaining = serverRemainingMs(
-    monitor.endTime || selectedExam?.endTime || null,
-    monitor.offset,
-    tick,
-  );
+  }, [monitor.ended, selectedExam?.status]);
+  const remaining =
+    monitor.ended || selectedExam?.status === 'ENDED'
+      ? 0
+      : serverRemainingMs(
+          monitor.endTime || selectedExam?.endTime || null,
+          monitor.offset,
+          tick,
+        );
   const fmt = (ms: number) =>
     `${String(Math.floor(ms / 3600000)).padStart(2, '0')}:${String(Math.floor(ms / 60000) % 60).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
   const upload = async (file?: File) => {

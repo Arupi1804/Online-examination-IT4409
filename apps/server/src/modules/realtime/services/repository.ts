@@ -20,6 +20,7 @@ import { databaseNow } from '../../../core/db/clock.js';
 import { isRetryableTransactionError } from '../../../core/db/transaction-error.js';
 import {
   lockAttempt,
+  lockAnyExam,
   lockExpiredExam,
   lockOpenAttempts,
 } from '../../../core/db/locks.js';
@@ -405,6 +406,26 @@ export class RealtimeRepository {
       where: { status: 'ENDED', attempts: { some: { status: 'IN_PROGRESS' } } },
     });
     return rows.map(toExam);
+  }
+
+  // End after the last attempt is submitted; the exam lock serializes submits.
+  async finishIfAllSubmitted(examId: string): Promise<Exam | null> {
+    return this.serializable(async (tx) => {
+      if (!(await lockAnyExam(tx, examId))) return null;
+      const exam = await tx.exam.findUnique({ where: { id: examId } });
+      if (!exam || exam.status !== 'RUNNING') return null;
+      const [attemptCount, openAttempts] = await Promise.all([
+        tx.attempt.count({ where: { examId } }),
+        tx.attempt.count({ where: { examId, status: 'IN_PROGRESS' } }),
+      ]);
+      if (attemptCount === 0 || openAttempts > 0) return null;
+      const updated = await tx.exam.updateMany({
+        where: { id: examId, status: 'RUNNING' },
+        data: { status: 'ENDED' },
+      });
+      if (!updated.count) return null;
+      return toExam(await tx.exam.findUniqueOrThrow({ where: { id: examId } }));
+    });
   }
 
   // Chấm và chốt một bài làm đã được khóa; trả null nếu bài đã nộp
