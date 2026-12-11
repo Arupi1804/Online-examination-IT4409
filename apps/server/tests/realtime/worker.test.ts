@@ -153,6 +153,7 @@ test('periodic monitor sync retries missed offline and online updates', async (t
   } as unknown as RealtimeService;
   const gateway = {
     emitTimerSync: () => {},
+    finishIfAllSubmitted: async () => false,
     emitStudentUpdate: async (id: string) => {
       sent.push(id);
       if (id === offlineId && failures-- > 0) throw new Error('socket failed');
