@@ -83,6 +83,14 @@ export function createRealtimeGateway(options: GatewayOptions) {
       .emit(serverEvents.studentUpdate, update);
   }
 
+  async function finishIfAllSubmitted(examId: string): Promise<boolean> {
+    const exam = await service.finishIfAllSubmitted(examId);
+    if (!exam) return false;
+    namespace.to(`exam:${examId}`).emit(serverEvents.examEnded, clock(exam));
+    onScheduleChanged?.(examId);
+    return true;
+  }
+
   // Tạo handler cho một socket đã xác thực thành công
   const onConnection = (raw: Socket) => {
     const socket = raw as SocketWithPrincipal;
@@ -186,6 +194,14 @@ export function createRealtimeGateway(options: GatewayOptions) {
             error,
           });
         }
+        try {
+          await finishIfAllSubmitted(submitted.examId);
+        } catch (error) {
+          logger.error('Exam completion check failed after submission', {
+            examId: submitted.examId,
+            error,
+          });
+        }
       }
       return { submitted: submitted !== null, attempt: submitted };
     });
@@ -247,6 +263,7 @@ export function createRealtimeGateway(options: GatewayOptions) {
     emitSubmitted,
     emitStudentUpdate,
     emitTimerSync,
+    finishIfAllSubmitted,
 
     // Only detach realtime handlers; bootstrap owns Socket.IO shutdown.
     close() {

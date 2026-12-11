@@ -96,13 +96,18 @@ export class RealtimeWorker {
       const ended = await this.service.db.unfinishedEndedExams();
       const now = Date.now();
       const refreshMonitor = now - this.lastMonitorSync >= 30_000;
+      const newlyEnded = new Set<string>();
 
       // Duyệt cả kỳ thi đang thi và kỳ thi cần phục hồi sau lỗi
       for (const exam of [...running, ...ended]) {
         try {
           if (exam.end_time && exam.end_time.getTime() + 5000 < now)
             await this.finish(exam.id);
-          else if (exam.status === 'RUNNING') this.arm(exam);
+          else if (exam.status === 'RUNNING') {
+            const ended = await this.gateway.finishIfAllSubmitted(exam.id);
+            if (ended) newlyEnded.add(exam.id);
+            else this.arm(exam);
+          }
         } catch (error) {
           this.logger.error('Realtime exam deadline failed', {
             examId: exam.id,
@@ -114,7 +119,12 @@ export class RealtimeWorker {
       // Chỉ kỳ thi đang mở mới cần đồng hồ/heartbeat
       for (const exam of running) {
         try {
-          if (!exam.end_time || exam.end_time.getTime() <= now) continue;
+          if (
+            newlyEnded.has(exam.id) ||
+            !exam.end_time ||
+            exam.end_time.getTime() <= now
+          )
+            continue;
           if (now - this.lastSync >= 10_000)
             this.gateway.emitTimerSync(clock(exam));
           for (const id of await this.service.cache.offlineCandidates(

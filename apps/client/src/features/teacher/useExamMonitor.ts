@@ -178,12 +178,7 @@ export function useExamMonitor(exam: Exam | null) {
     socket.on('monitor:student_update', (p: StudentUpdate) =>
       dispatch({ type: 'student', roomId: exam.id, value: p }),
     );
-    for (const event of [
-      'timer:sync',
-      'exam:started',
-      'exam:extended',
-      'exam:ended',
-    ])
+    for (const event of ['timer:sync', 'exam:started', 'exam:extended'])
       socket.on(event, (p: { endTime?: string | null; serverTime?: string }) =>
         dispatch({
           type: 'clock',
@@ -192,6 +187,18 @@ export function useExamMonitor(exam: Exam | null) {
           serverTime: p.serverTime,
         }),
       );
+    socket.on(
+      'exam:ended',
+      (p: { endTime?: string | null; serverTime?: string }) => {
+        dispatch({ type: 'ended', roomId: exam.id });
+        dispatch({
+          type: 'clock',
+          roomId: exam.id,
+          endTime: p.endTime || null,
+          serverTime: p.serverTime,
+        });
+      },
+    );
     socket.connect();
     return () => {
       socket.removeAllListeners();
