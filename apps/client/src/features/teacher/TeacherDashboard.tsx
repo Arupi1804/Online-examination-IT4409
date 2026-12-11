@@ -381,8 +381,9 @@ export default function TeacherDashboard() {
   const selectedExam = exams.find((x) => x.id === selectedExamId) || null;
   const monitor = useExamMonitor(path.includes('/room') ? selectedExam : null);
   useEffect(() => {
-    if (monitor.ended) void qc.invalidateQueries({ queryKey: teacherKey });
-  }, [monitor.ended, qc]);
+    if (monitor.ended)
+      void qc.invalidateQueries({ queryKey: teacherQueryKey(teacherId) });
+  }, [monitor.ended, qc, teacherId]);
   const resultsQ = useQuery({
     queryKey: [...teacherKey, 'results', selectedExam?.id],
     queryFn: () => teacherService.results(selectedExam!.id),

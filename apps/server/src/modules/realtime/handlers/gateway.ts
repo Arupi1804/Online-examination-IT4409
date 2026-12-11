@@ -11,6 +11,7 @@ import {
 import { RealtimeError } from '../errors.js';
 import type { AuthSessions } from '../../auth/session.js';
 import type { Principal } from '../../auth/types.js';
+import { clock } from '../services/repository.js';
 import { RealtimeService } from '../services/service.js';
 
 type SocketWithPrincipal = Socket & {
