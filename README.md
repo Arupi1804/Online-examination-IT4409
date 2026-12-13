@@ -89,19 +89,23 @@ Nginx phục vụ client tại 5173 và proxy API/WebSocket. Đây là local HTT
 
 ## Lệnh chung
 
-| Lệnh                                | Công dụng                               |
-| ----------------------------------- | --------------------------------------- |
-| `pnpm dev`                          | Watch shared, server và client          |
-| `pnpm build`                        | Build theo dependency                   |
-| `pnpm typecheck`                    | Build shared rồi kiểm tra kiểu          |
-| `pnpm lint`                         | ESLint                                  |
-| `pnpm format` / `pnpm format:check` | Sửa / kiểm tra định dạng                |
-| `pnpm test`                         | Vitest + Supertest                      |
-| `pnpm test:e2e`                     | Playwright; tự khởi động dev server     |
-| `pnpm check`                        | Lint, format, type-check, test và build |
-| `pnpm infra:up` / `pnpm infra:stop` | Chạy / dừng PostgreSQL và Redis         |
+| Lệnh                                | Công dụng                                     |
+| ----------------------------------- | --------------------------------------------- |
+| `pnpm dev`                          | Watch shared, server và client                |
+| `pnpm build`                        | Build theo dependency                         |
+| `pnpm typecheck`                    | Build shared rồi kiểm tra kiểu                |
+| `pnpm lint`                         | ESLint                                        |
+| `pnpm format` / `pnpm format:check` | Sửa / kiểm tra định dạng                      |
+| `pnpm test`                         | Vitest + Supertest                            |
+| `pnpm test:e2e`                     | Playwright; tự khởi động dev server           |
+| `pnpm test:load:exam`               | Chạy script đo tải bài thi (xem hướng dẫn)    |
+| `pnpm test:load:exam:unit`          | Kiểm tra script đo tải bằng API/Socket.IO giả |
+| `pnpm check`                        | Lint, format, type-check, test và build       |
+| `pnpm infra:up` / `pnpm infra:stop` | Chạy / dừng PostgreSQL và Redis               |
 
 Trước E2E lần đầu: `pnpm exec playwright install chromium`. CI cài browser và chạy E2E.
+
+Kiểm thử tải cần cấu hình riêng cho máy local hoặc production; xem [hướng dẫn kiểm thử tải](docs/testing/load-exam.md). Gọi script bằng `node apps/server/scripts/load-exam.mjs ...` để nhận một số nguyên trên stdout; tiến độ chạy được ghi ra stderr và vẫn hiện trong terminal.
 
 Frontend local và Playwright mặc định dùng `http://localhost:5173`, khớp `CLIENT_ORIGIN` trong `.env.example`. `127.0.0.1` là Origin khác và POST Auth sẽ bị từ chối nếu server chỉ cho localhost. Playwright đặt Origin localhost cho server do nó khởi động; nếu tái sử dụng server đang chạy, cấu hình của server đó phải khớp. Giữ kiểm tra Origin thay vì mở wildcard.
 
