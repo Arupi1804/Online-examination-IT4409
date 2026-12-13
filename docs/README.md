@@ -10,4 +10,4 @@
 - `ws-events.md`: contract Socket.IO.
 - `redis-key-schema.md`: key, dữ liệu, TTL và vòng đời của session, timer, presence, rate limit và job.
 - `adr/`: Architecture Decision Records.
-- `testing/`: kế hoạch và báo cáo kiểm thử.
+- `testing/`: tài liệu kiểm thử; xem [hướng dẫn kiểm thử tải bài thi](testing/load-exam.md).
