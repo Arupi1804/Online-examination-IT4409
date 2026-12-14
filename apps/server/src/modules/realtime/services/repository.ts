@@ -20,7 +20,6 @@ import { databaseNow } from '../../../core/db/clock.js';
 import { isRetryableTransactionError } from '../../../core/db/transaction-error.js';
 import {
   lockAttempt,
-  lockAnyExam,
   lockExpiredExam,
   lockOpenAttempts,
 } from '../../../core/db/locks.js';
@@ -406,43 +405,6 @@ export class RealtimeRepository {
       where: { status: 'ENDED', attempts: { some: { status: 'IN_PROGRESS' } } },
     });
     return rows.map(toExam);
-  }
-
-  // End after the last attempt is submitted; the exam lock serializes submits.
-  async finishIfAllSubmitted(examId: string): Promise<Exam | null> {
-    return this.serializable(async (tx) => {
-      if (!(await lockAnyExam(tx, examId))) return null;
-      const exam = await tx.exam.findUnique({ where: { id: examId } });
-      if (!exam || exam.status !== 'RUNNING') return null;
-      const attempts = await tx.attempt.findMany({
-        where: { examId },
-        select: { userId: true, status: true },
-      });
-      if (
-        attempts.length === 0 ||
-        attempts.some((attempt) => attempt.status === 'IN_PROGRESS')
-      )
-        return null;
-      const attemptsByUser = new Map<string, number>();
-      for (const attempt of attempts) {
-        attemptsByUser.set(
-          attempt.userId,
-          (attemptsByUser.get(attempt.userId) ?? 0) + 1,
-        );
-      }
-      // Preserve maxAttempts: users who still have an allowed retry must not
-      // have the exam ended after submitting their current attempt.
-      if (
-        [...attemptsByUser.values()].some((count) => count < exam.maxAttempts)
-      )
-        return null;
-      const updated = await tx.exam.updateMany({
-        where: { id: examId, status: 'RUNNING' },
-        data: { status: 'ENDED' },
-      });
-      if (!updated.count) return null;
-      return toExam(await tx.exam.findUniqueOrThrow({ where: { id: examId } }));
-    });
   }
 
   // Chấm và chốt một bài làm đã được khóa; trả null nếu bài đã nộp

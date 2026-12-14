@@ -204,10 +204,4 @@ export class RealtimeService {
     }
     return result;
   }
-
-  async finishIfAllSubmitted(examId: string): Promise<Exam | null> {
-    const exam = await this.db.finishIfAllSubmitted(examId);
-    if (exam) await this.cacheAfterCommit(exam);
-    return exam;
-  }
 }

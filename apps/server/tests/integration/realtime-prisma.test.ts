@@ -93,7 +93,6 @@ describe.skipIf(!process.env.AUTH_DATABASE_URL)(
             title: 'Realtime Prisma test',
             roomCode,
             durationSec: 60,
-            maxAttempts: 2,
           },
         });
         expect((await repository.examByCode(roomCode)).id).toBe(examId);
@@ -200,15 +199,6 @@ describe.skipIf(!process.env.AUTH_DATABASE_URL)(
           status: 'FORCE_SUBMITTED',
         });
         expect(await repository.forceSubmit(attemptId, teacher)).toBeNull();
-        expect(await repository.finishIfAllSubmitted(examId)).toBeNull();
-        expect(
-          (await prisma.exam.findUniqueOrThrow({ where: { id: examId } }))
-            .status,
-        ).toBe('RUNNING');
-        await prisma.exam.update({
-          where: { id: examId },
-          data: { maxAttempts: 1 },
-        });
         const graded = await prisma.attempt.findUniqueOrThrow({
           where: { id: attemptId },
         });
