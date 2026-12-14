@@ -107,8 +107,11 @@ try {
           realtime?.gateway.emitStudentUpdate(attemptId),
         submitted: async (submission) => {
           realtime?.gateway.emitSubmitted(submission);
-          await realtime?.gateway.finishIfAllSubmitted(submission.examId);
-          await realtime?.gateway.emitStudentUpdate(submission.attemptId);
+          try {
+            await realtime?.gateway.emitStudentUpdate(submission.attemptId);
+          } finally {
+            await realtime?.gateway.finishIfAllSubmitted(submission.examId);
+          }
         },
       },
     ),

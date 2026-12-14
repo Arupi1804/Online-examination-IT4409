@@ -126,6 +126,7 @@ export function useExamMonitor(exam: Exam | null) {
               error?: { code?: string };
               data?: {
                 monitor?: StudentUpdate[];
+                status?: string;
                 endTime?: string | null;
                 serverTime?: string;
               };
@@ -148,6 +149,7 @@ export function useExamMonitor(exam: Exam | null) {
               roomId: exam.id,
               students: ack.data?.monitor || [],
               endTime: ack.data?.endTime || exam.endTime,
+              ended: ack.data?.status === 'ENDED',
               serverTime: ack.data?.serverTime,
             });
           },
@@ -164,6 +166,7 @@ export function useExamMonitor(exam: Exam | null) {
       'room:state',
       (p: {
         monitor?: StudentUpdate[];
+        status?: string;
         endTime?: string | null;
         serverTime?: string;
       }) =>
@@ -172,6 +175,7 @@ export function useExamMonitor(exam: Exam | null) {
           roomId: exam.id,
           students: p.monitor || [],
           endTime: p.endTime || exam.endTime,
+          ended: p.status === 'ENDED',
           serverTime: p.serverTime,
         }),
     );

@@ -380,6 +380,7 @@ export default function TeacherDashboard() {
   const exams = examsQ.data || [];
   const selectedExam = exams.find((x) => x.id === selectedExamId) || null;
   const monitor = useExamMonitor(path.includes('/room') ? selectedExam : null);
+  const ended = monitor.ended || selectedExam?.status === 'ENDED';
   useEffect(() => {
     if (monitor.ended)
       void qc.invalidateQueries({ queryKey: teacherQueryKey(teacherId) });
@@ -428,18 +429,17 @@ export default function TeacherDashboard() {
   const violationCount = students.reduce((n, s) => n + s.violationCount, 0);
   const [tick, setTick] = useState(performance.now());
   useEffect(() => {
-    if (monitor.ended || selectedExam?.status === 'ENDED') return;
+    if (ended) return;
     const timer = setInterval(() => setTick(performance.now()), 1000);
     return () => clearInterval(timer);
-  }, [monitor.ended, selectedExam?.status]);
-  const remaining =
-    monitor.ended || selectedExam?.status === 'ENDED'
-      ? 0
-      : serverRemainingMs(
-          monitor.endTime || selectedExam?.endTime || null,
-          monitor.offset,
-          tick,
-        );
+  }, [ended]);
+  const remaining = ended
+    ? 0
+    : serverRemainingMs(
+        monitor.endTime || selectedExam?.endTime || null,
+        monitor.offset,
+        tick,
+      );
   const fmt = (ms: number) =>
     `${String(Math.floor(ms / 3600000)).padStart(2, '0')}:${String(Math.floor(ms / 60000) % 60).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
   const upload = async (file?: File) => {
@@ -851,34 +851,40 @@ export default function TeacherDashboard() {
                 <div className="flex items-center gap-2">
                   <h2 className="font-semibold">{selectedExam.title}</h2>
                   <span
-                    className={`rounded-full px-2.5 py-1 text-xs ${statusClass[selectedExam.status]}`}
+                    className={`rounded-full px-2.5 py-1 text-xs ${statusClass[ended ? 'ENDED' : selectedExam.status]}`}
                   >
-                    {statusName[selectedExam.status]}
+                    {statusName[ended ? 'ENDED' : selectedExam.status]}
                   </span>
                 </div>
                 <p className="mt-1 text-sm text-slate-500">
                   Mã phòng{' '}
                   <b className="font-mono tracking-widest text-slate-800">
                     {selectedExam.roomCode}
-                  </b>{' '}
-                  ·{' '}
-                  {monitor.connection === 'connected'
-                    ? 'Đã đồng bộ trực tiếp'
-                    : monitor.connection === 'reconnecting'
-                      ? 'Đang kết nối lại…'
-                      : monitor.connection === 'error'
-                        ? 'Cần kiểm tra kết nối'
-                        : 'Đang kết nối…'}
+                  </b>
+                  {ended ? (
+                    <> · Kỳ thi đã kết thúc</>
+                  ) : (
+                    <>
+                      {' · '}
+                      {monitor.connection === 'connected'
+                        ? 'Đã đồng bộ trực tiếp'
+                        : monitor.connection === 'reconnecting'
+                          ? 'Đang kết nối lại…'
+                          : monitor.connection === 'error'
+                            ? 'Cần kiểm tra kết nối'
+                            : 'Đang kết nối…'}
+                    </>
+                  )}
                 </p>
               </div>
               <div className="flex items-center gap-4">
                 <div className="text-right">
                   <small className="block text-xs text-slate-500">
-                    Thời gian còn lại (theo server)
+                    Thời gian còn lại
                   </small>
                   <b className="font-mono text-2xl">{fmt(remaining)}</b>
                 </div>
-                {selectedExam.status === 'SCHEDULED' && (
+                {!ended && selectedExam.status === 'SCHEDULED' && (
                   <Button
                     disabled={!monitor.synced}
                     onClick={() =>
@@ -895,7 +901,7 @@ export default function TeacherDashboard() {
                     Bắt đầu kỳ thi
                   </Button>
                 )}
-                {selectedExam.status === 'RUNNING' && (
+                {!ended && selectedExam.status === 'RUNNING' && (
                   <Button
                     variant="outline"
                     disabled={!monitor.synced}
@@ -923,7 +929,13 @@ export default function TeacherDashboard() {
               <Metric
                 label="Thí sinh trong phòng"
                 value={students.length}
-                detail="Được đồng bộ qua room:state"
+                detail={
+                  ended
+                    ? 'Kỳ thi đã kết thúc'
+                    : monitor.synchronized
+                      ? 'Được đồng bộ qua room:state'
+                      : 'Đang chờ room:state'
+                }
                 icon={Users}
               />
               <Metric
@@ -936,7 +948,7 @@ export default function TeacherDashboard() {
               <Metric
                 label="Cảnh báo vi phạm"
                 value={violationCount}
-                detail="Tổng lượt được server ghi nhận"
+                detail="Tổng lượt được ghi nhận"
                 icon={ShieldAlert}
                 tone="amber"
               />
@@ -950,9 +962,11 @@ export default function TeacherDashboard() {
               </div>
               {students.length === 0 ? (
                 <div className="p-10 text-center text-sm text-slate-500">
-                  {monitor.connection === 'connected'
-                    ? 'Chưa có dữ liệu thí sinh trong phòng.'
-                    : 'Đang chờ đồng bộ danh sách…'}
+                  {ended
+                    ? 'Kỳ thi đã kết thúc.'
+                    : monitor.connection === 'connected'
+                      ? 'Chưa có dữ liệu thí sinh trong phòng.'
+                      : 'Đang chờ danh sách…'}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -1037,7 +1051,7 @@ export default function TeacherDashboard() {
     return (
       <>
         <Heading
-          title="Kết quả & thống kê"
+          title="Kết quả và thống kê"
           subtitle="Xem bảng điểm, phân bố điểm số và xuất báo cáo."
           action={
             <select

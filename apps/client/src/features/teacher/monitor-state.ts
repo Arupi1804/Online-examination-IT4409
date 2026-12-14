@@ -23,6 +23,7 @@ export type MonitorAction =
       roomId: string;
       students: StudentUpdate[];
       endTime: string | null;
+      ended?: boolean;
       serverTime?: string;
     }
   | { type: 'student'; roomId: string; value: StudentUpdate }
@@ -42,7 +43,7 @@ export const initialMonitorState: MonitorState = {
   students: {},
   endTime: null,
   ended: false,
-  offset: 0,
+  offset: Date.now() - performance.now(),
   error: '',
 };
 
@@ -55,6 +56,7 @@ export function monitorReducer(
       ...initialMonitorState,
       roomId: action.roomId,
       endTime: action.endTime,
+      offset: Date.now() - performance.now(),
     };
 
   if (action.roomId !== state.roomId) return state;
@@ -75,13 +77,17 @@ export function monitorReducer(
     };
 
   if (action.type === 'state') {
+    const currentDeadline = state.endTime ? Date.parse(state.endTime) : 0;
+    const incomingDeadline = action.endTime ? Date.parse(action.endTime) : 0;
     return {
       ...state,
       synchronized: true,
       students: Object.fromEntries(
         action.students.map((student) => [student.attemptId, student]),
       ),
-      endTime: action.endTime,
+      endTime:
+        currentDeadline > incomingDeadline ? state.endTime : action.endTime,
+      ended: state.ended || action.ended === true,
       offset: action.serverTime
         ? Date.parse(action.serverTime) - performance.now()
         : state.offset,

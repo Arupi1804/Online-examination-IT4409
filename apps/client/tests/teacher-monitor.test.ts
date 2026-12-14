@@ -60,10 +60,33 @@ test('switching from a populated room to an empty room clears its roster until t
     roomId: roomB,
     students: [],
     endTime: '2026-11-30T11:00:00.000Z',
+    ended: true,
   });
   assert.deepEqual(state.students, {});
   assert.equal(state.synchronized, true);
   assert.equal(state.connection, 'connected');
+  assert.equal(state.ended, true);
+
+  state = monitorReducer(state, {
+    type: 'state',
+    roomId: roomB,
+    students: [],
+    endTime: '2026-11-30T11:00:00.000Z',
+    ended: false,
+  });
+  assert.equal(state.ended, true);
+});
+
+test('uses an epoch-based fallback clock before the server room state arrives', () => {
+  const endTime = new Date(Date.now() + 60_000).toISOString();
+  const state = monitorReducer(initialMonitorState, {
+    type: 'room:reset',
+    roomId: roomA,
+    endTime,
+  });
+  const remaining = Date.parse(endTime) - (performance.now() + state.offset);
+
+  assert.ok(remaining > 59_000 && remaining <= 60_000);
 });
 
 test('late room A updates cannot repopulate the room B snapshot', () => {

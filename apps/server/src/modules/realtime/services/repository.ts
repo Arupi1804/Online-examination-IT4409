@@ -414,11 +414,28 @@ export class RealtimeRepository {
       if (!(await lockAnyExam(tx, examId))) return null;
       const exam = await tx.exam.findUnique({ where: { id: examId } });
       if (!exam || exam.status !== 'RUNNING') return null;
-      const [attemptCount, openAttempts] = await Promise.all([
-        tx.attempt.count({ where: { examId } }),
-        tx.attempt.count({ where: { examId, status: 'IN_PROGRESS' } }),
-      ]);
-      if (attemptCount === 0 || openAttempts > 0) return null;
+      const attempts = await tx.attempt.findMany({
+        where: { examId },
+        select: { userId: true, status: true },
+      });
+      if (
+        attempts.length === 0 ||
+        attempts.some((attempt) => attempt.status === 'IN_PROGRESS')
+      )
+        return null;
+      const attemptsByUser = new Map<string, number>();
+      for (const attempt of attempts) {
+        attemptsByUser.set(
+          attempt.userId,
+          (attemptsByUser.get(attempt.userId) ?? 0) + 1,
+        );
+      }
+      // Preserve maxAttempts: users who still have an allowed retry must not
+      // have the exam ended after submitting their current attempt.
+      if (
+        [...attemptsByUser.values()].some((count) => count < exam.maxAttempts)
+      )
+        return null;
       const updated = await tx.exam.updateMany({
         where: { id: examId, status: 'RUNNING' },
         data: { status: 'ENDED' },
