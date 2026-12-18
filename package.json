@@ -16,6 +16,8 @@
     "format:check": "prettier --check .",
     "test": "pnpm --filter @online-exam/shared build && pnpm --filter @online-exam/server db:generate && vitest run && pnpm --filter @online-exam/server test",
     "test:e2e": "playwright test",
+    "test:load:exam": "node apps/server/scripts/load-exam.mjs",
+    "test:load:exam:unit": "node --test apps/server/scripts/load-exam.test.mjs",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build",
     "infra:up": "docker compose up -d postgres redis",
     "infra:stop": "docker compose stop postgres redis"
