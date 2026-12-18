@@ -12,7 +12,12 @@ export type MonitorState = {
 };
 
 export type MonitorAction =
-  | { type: 'room:reset'; roomId: string | null; endTime: string | null }
+  | {
+      type: 'room:select';
+      roomId: string | null;
+      endTime: string | null;
+      ended?: boolean;
+    }
   | {
       type: 'connection';
       roomId: string;
@@ -47,17 +52,32 @@ export const initialMonitorState: MonitorState = {
   error: '',
 };
 
+function laterEndTime(current: string | null, incoming: string | null) {
+  if (!incoming) return current;
+  return current && Date.parse(current) > Date.parse(incoming)
+    ? current
+    : incoming;
+}
+
 export function monitorReducer(
   state: MonitorState,
   action: MonitorAction,
 ): MonitorState {
-  if (action.type === 'room:reset')
+  if (action.type === 'room:select') {
+    if (action.roomId === state.roomId)
+      return {
+        ...state,
+        endTime: laterEndTime(state.endTime, action.endTime),
+        ended: state.ended || action.ended === true,
+      };
     return {
       ...initialMonitorState,
       roomId: action.roomId,
       endTime: action.endTime,
+      ended: action.ended === true,
       offset: Date.now() - performance.now(),
     };
+  }
 
   if (action.roomId !== state.roomId) return state;
 
@@ -77,16 +97,14 @@ export function monitorReducer(
     };
 
   if (action.type === 'state') {
-    const currentDeadline = state.endTime ? Date.parse(state.endTime) : 0;
-    const incomingDeadline = action.endTime ? Date.parse(action.endTime) : 0;
+    if (state.ended && action.ended === false) return state;
     return {
       ...state,
       synchronized: true,
       students: Object.fromEntries(
         action.students.map((student) => [student.attemptId, student]),
       ),
-      endTime:
-        currentDeadline > incomingDeadline ? state.endTime : action.endTime,
+      endTime: laterEndTime(state.endTime, action.endTime),
       ended: state.ended || action.ended === true,
       offset: action.serverTime
         ? Date.parse(action.serverTime) - performance.now()

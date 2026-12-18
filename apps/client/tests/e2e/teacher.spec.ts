@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { createServer } from 'node:http';
+import { Server } from 'socket.io';
+import { WS_NAMESPACE } from '@online-exam/shared';
 
 const teacher = {
   id: '96ed2849-40c0-4e85-85d4-a85f3aff1f02',
@@ -324,3 +327,112 @@ test('teacher data is reloaded and kept private when switching accounts in one t
   await switchTo(second);
   await switchTo(first);
 });
+
+for (const ending of ['live event', 'reconnect'] as const) {
+  test(`teacher can still see the final roster after exam ends via ${ending}`, async ({
+    page,
+  }) => {
+    const exam = {
+      ...draftExam,
+      startTime: new Date().toISOString(),
+      endTime: new Date(Date.now() + 1800_000).toISOString(),
+    };
+    const student = {
+      examId: exam.id,
+      attemptId: 'attempt-final-roster',
+      userId: 'student-final-roster',
+      name: 'Final Roster Student',
+      online: false,
+      lastHeartbeat: null,
+      answeredCount: 2,
+      violationCount: 1,
+      lastViolation: null,
+    };
+    let status: 'RUNNING' | 'ENDED' = 'RUNNING';
+    let joins = 0;
+    const http = createServer();
+    const io = new Server(http, {
+      cors: { origin: 'http://localhost:5174', credentials: true },
+    });
+    const room = io.of(WS_NAMESPACE);
+    const clock = () => ({
+      examId: exam.id,
+      status,
+      startTime: exam.startTime,
+      endTime: exam.endTime,
+      serverTime: new Date().toISOString(),
+    });
+    const studentUpdate = () => ({
+      ...student,
+      status: status === 'ENDED' ? 'AUTO_SUBMITTED' : 'IN_PROGRESS',
+    });
+    room.on('connection', (socket) => {
+      socket.on('room:join', (payload, ack) => {
+        expect(payload).toEqual({ examId: exam.id });
+        joins++;
+        const data = {
+          ...clock(),
+          roomCode: exam.roomCode,
+          participantCount: 1,
+          monitor: [studentUpdate()],
+        };
+        socket.emit('room:state', data);
+        ack({ ok: true, data });
+      });
+    });
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        http.once('error', reject);
+        http.listen(5190, 'localhost', resolve);
+      });
+      await page.route('**/api/v1/**', async (route) => {
+        if (new URL(route.request().url()).pathname === '/api/v1/exams') {
+          await route.fulfill({
+            json: {
+              data: [
+                {
+                  ...exam,
+                  status,
+                  title: status === 'ENDED' ? 'Final exam report' : exam.title,
+                },
+              ],
+              meta: {},
+            },
+          });
+        } else await route.fallback();
+      });
+      await page.goto(`/teacher/room?exam=${exam.id}`);
+      const row = page.getByRole('row').filter({ hasText: student.name });
+      await expect(row.getByText('IN_PROGRESS', { exact: true })).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Buộc nộp' })).toBeEnabled();
+
+      status = 'ENDED';
+      if (ending === 'live event') {
+        room.emit('monitor:student_update', studentUpdate());
+        room.emit('exam:ended', clock());
+      } else {
+        for (const socket of room.sockets.values()) socket.conn.close();
+      }
+      await expect(
+        page.getByRole('heading', { name: 'Final exam report' }),
+      ).toBeVisible();
+      await expect(
+        row.getByText('AUTO_SUBMITTED', { exact: true }),
+      ).toBeVisible();
+      await expect(row.getByText('2 câu đã trả lời')).toBeVisible();
+      await expect(
+        row.getByRole('button', { name: 'Buộc nộp' }),
+      ).toBeDisabled();
+      await expect(page.getByText('00:00:00', { exact: true })).toBeVisible();
+      expect(joins).toBe(ending === 'live event' ? 1 : 2);
+
+      await page.reload();
+      await expect(
+        row.getByText('AUTO_SUBMITTED', { exact: true }),
+      ).toBeVisible();
+    } finally {
+      await new Promise<void>((resolve) => io.close(() => resolve()));
+    }
+  });
+}

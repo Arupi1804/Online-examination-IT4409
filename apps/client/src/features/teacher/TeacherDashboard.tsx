@@ -382,9 +382,9 @@ export default function TeacherDashboard() {
   const monitor = useExamMonitor(path.includes('/room') ? selectedExam : null);
   const ended = monitor.ended || selectedExam?.status === 'ENDED';
   useEffect(() => {
-    if (monitor.ended)
+    if (monitor.ended && selectedExam?.status !== 'ENDED')
       void qc.invalidateQueries({ queryKey: teacherQueryKey(teacherId) });
-  }, [monitor.ended, qc, teacherId]);
+  }, [monitor.ended, qc, selectedExam?.status, teacherId]);
   const resultsQ = useQuery({
     queryKey: [...teacherKey, 'results', selectedExam?.id],
     queryFn: () => teacherService.results(selectedExam!.id),
@@ -1021,7 +1021,9 @@ export default function TeacherDashboard() {
                               size="sm"
                               variant="destructive"
                               disabled={
-                                !monitor.synced || s.status !== 'IN_PROGRESS'
+                                ended ||
+                                !monitor.synced ||
+                                s.status !== 'IN_PROGRESS'
                               }
                               onClick={() => {
                                 if (confirm('Buộc nộp bài cho thí sinh này?'))

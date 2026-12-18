@@ -17,80 +17,95 @@ export function serverRemainingMs(
 export function useExamMonitor(exam: Exam | null) {
   const [state, dispatch] = useReducer(monitorReducer, initialMonitorState);
   const socketRef = useRef<Socket | null>(null);
+  const roomId = exam?.id ?? null;
+  const examStatus = exam?.status;
+  const endTime = exam?.endTime ?? null;
+  const canMonitor = examStatus !== undefined && examStatus !== 'DRAFT';
   useEffect(() => {
     dispatch({
-      type: 'room:reset',
-      roomId: exam?.id ?? null,
-      endTime: exam?.endTime ?? null,
+      type: 'room:select',
+      roomId,
+      endTime,
+      ended: examStatus === 'ENDED',
     });
-    if (!exam || !['SCHEDULED', 'RUNNING'].includes(exam.status)) return;
-    if (teacherService.isMock) {
-      const serverTime = new Date().toISOString();
-      const sample: StudentUpdate[] = [
-        {
-          examId: exam.id,
-          attemptId: 'mock-attempt-01',
-          userId: 'mock-student-01',
-          name: 'Nguyễn Minh Anh',
-          email: 'minhanh@example.edu',
-          online: true,
-          lastHeartbeat: serverTime,
-          answeredCount: 6,
-          violationCount: 1,
-          lastViolation: 'TAB_BLUR',
-          status: exam.status === 'RUNNING' ? 'IN_PROGRESS' : 'WAITING',
-        },
-        {
-          examId: exam.id,
-          attemptId: 'mock-attempt-02',
-          userId: 'mock-student-02',
-          name: 'Trần Gia Bảo',
-          email: 'giabao@example.edu',
-          online: true,
-          lastHeartbeat: serverTime,
-          answeredCount: 4,
-          violationCount: 0,
-          lastViolation: null,
-          status: exam.status === 'RUNNING' ? 'IN_PROGRESS' : 'WAITING',
-        },
-        {
-          examId: exam.id,
-          attemptId: 'mock-attempt-03',
-          userId: 'mock-student-03',
-          name: 'Lê Khánh Linh',
-          email: 'khanhlinh@example.edu',
-          online: false,
-          lastHeartbeat: serverTime,
-          answeredCount: 8,
-          violationCount: 2,
-          lastViolation: 'FULLSCREEN_EXIT',
-          status: 'IN_PROGRESS',
-        },
-      ];
-      dispatch({ type: 'connection', roomId: exam.id, value: 'connected' });
-      dispatch({
-        type: 'state',
-        roomId: exam.id,
-        students: sample,
-        endTime: exam.endTime,
-        serverTime,
-      });
-      const timer = setInterval(() => {
-        const at = new Date().toISOString();
-        for (const s of sample)
-          if (s.online && s.status === 'IN_PROGRESS')
-            dispatch({
-              type: 'student',
-              roomId: exam.id,
-              value: {
-                ...s,
-                lastHeartbeat: at,
-                answeredCount: Math.min(12, s.answeredCount + 1),
-              },
-            });
-      }, 12000);
-      return () => clearInterval(timer);
-    }
+  }, [roomId, endTime, examStatus]);
+
+  useEffect(() => {
+    if (
+      !roomId ||
+      !teacherService.isMock ||
+      (examStatus !== 'SCHEDULED' && examStatus !== 'RUNNING')
+    )
+      return;
+    const serverTime = new Date().toISOString();
+    const sample: StudentUpdate[] = [
+      {
+        examId: roomId,
+        attemptId: 'mock-attempt-01',
+        userId: 'mock-student-01',
+        name: 'Nguyễn Minh Anh',
+        email: 'minhanh@example.edu',
+        online: true,
+        lastHeartbeat: serverTime,
+        answeredCount: 6,
+        violationCount: 1,
+        lastViolation: 'TAB_BLUR',
+        status: examStatus === 'RUNNING' ? 'IN_PROGRESS' : 'WAITING',
+      },
+      {
+        examId: roomId,
+        attemptId: 'mock-attempt-02',
+        userId: 'mock-student-02',
+        name: 'Trần Gia Bảo',
+        email: 'giabao@example.edu',
+        online: true,
+        lastHeartbeat: serverTime,
+        answeredCount: 4,
+        violationCount: 0,
+        lastViolation: null,
+        status: examStatus === 'RUNNING' ? 'IN_PROGRESS' : 'WAITING',
+      },
+      {
+        examId: roomId,
+        attemptId: 'mock-attempt-03',
+        userId: 'mock-student-03',
+        name: 'Lê Khánh Linh',
+        email: 'khanhlinh@example.edu',
+        online: false,
+        lastHeartbeat: serverTime,
+        answeredCount: 8,
+        violationCount: 2,
+        lastViolation: 'FULLSCREEN_EXIT',
+        status: 'IN_PROGRESS',
+      },
+    ];
+    dispatch({ type: 'connection', roomId, value: 'connected' });
+    dispatch({
+      type: 'state',
+      roomId,
+      students: sample,
+      endTime,
+      serverTime,
+    });
+    const timer = setInterval(() => {
+      const at = new Date().toISOString();
+      for (const s of sample)
+        if (s.online && s.status === 'IN_PROGRESS')
+          dispatch({
+            type: 'student',
+            roomId,
+            value: {
+              ...s,
+              lastHeartbeat: at,
+              answeredCount: Math.min(12, s.answeredCount + 1),
+            },
+          });
+    }, 12000);
+    return () => clearInterval(timer);
+  }, [roomId, endTime, examStatus]);
+
+  useEffect(() => {
+    if (!roomId || !canMonitor || teacherService.isMock) return;
     const socket = io(
       examSocketUrl(
         import.meta.env.VITE_REALTIME_URL ||
@@ -106,17 +121,18 @@ export function useExamMonitor(exam: Exam | null) {
     );
     socketRef.current = socket;
     const join = () => {
-      dispatch({ type: 'connection', roomId: exam.id, value: 'connecting' });
+      dispatch({ type: 'connection', roomId, value: 'connecting' });
       socket
         .timeout(8000)
         .emit(
           'room:join',
-          { examId: exam.id },
+          { examId: roomId },
           (err: Error | null, response: unknown) => {
+            if (socketRef.current !== socket) return;
             if (err) {
               dispatch({
                 type: 'error',
-                roomId: exam.id,
+                roomId,
                 value: 'Không thể đồng bộ phòng thi. Đang thử kết nối lại…',
               });
               return;
@@ -134,21 +150,21 @@ export function useExamMonitor(exam: Exam | null) {
             if (!ack?.ok) {
               dispatch({
                 type: 'error',
-                roomId: exam.id,
+                roomId,
                 value: ack?.error?.code || 'Không thể vào phòng thi',
               });
               return;
             }
             dispatch({
               type: 'connection',
-              roomId: exam.id,
+              roomId,
               value: 'connected',
             });
             dispatch({
               type: 'state',
-              roomId: exam.id,
+              roomId,
               students: ack.data?.monitor || [],
-              endTime: ack.data?.endTime || exam.endTime,
+              endTime: ack.data?.endTime ?? null,
               ended: ack.data?.status === 'ENDED',
               serverTime: ack.data?.serverTime,
             });
@@ -157,10 +173,10 @@ export function useExamMonitor(exam: Exam | null) {
     };
     socket.on('connect', join);
     socket.on('disconnect', () =>
-      dispatch({ type: 'connection', roomId: exam.id, value: 'reconnecting' }),
+      dispatch({ type: 'connection', roomId, value: 'reconnecting' }),
     );
     socket.on('connect_error', () =>
-      dispatch({ type: 'connection', roomId: exam.id, value: 'reconnecting' }),
+      dispatch({ type: 'connection', roomId, value: 'reconnecting' }),
     );
     socket.on(
       'room:state',
@@ -172,21 +188,21 @@ export function useExamMonitor(exam: Exam | null) {
       }) =>
         dispatch({
           type: 'state',
-          roomId: exam.id,
+          roomId,
           students: p.monitor || [],
-          endTime: p.endTime || exam.endTime,
+          endTime: p.endTime ?? null,
           ended: p.status === 'ENDED',
           serverTime: p.serverTime,
         }),
     );
     socket.on('monitor:student_update', (p: StudentUpdate) =>
-      dispatch({ type: 'student', roomId: exam.id, value: p }),
+      dispatch({ type: 'student', roomId, value: p }),
     );
     for (const event of ['timer:sync', 'exam:started', 'exam:extended'])
       socket.on(event, (p: { endTime?: string | null; serverTime?: string }) =>
         dispatch({
           type: 'clock',
-          roomId: exam.id,
+          roomId,
           endTime: p.endTime || null,
           serverTime: p.serverTime,
         }),
@@ -194,10 +210,10 @@ export function useExamMonitor(exam: Exam | null) {
     socket.on(
       'exam:ended',
       (p: { endTime?: string | null; serverTime?: string }) => {
-        dispatch({ type: 'ended', roomId: exam.id });
+        dispatch({ type: 'ended', roomId });
         dispatch({
           type: 'clock',
-          roomId: exam.id,
+          roomId,
           endTime: p.endTime || null,
           serverTime: p.serverTime,
         });
@@ -205,11 +221,11 @@ export function useExamMonitor(exam: Exam | null) {
     );
     socket.connect();
     return () => {
+      socketRef.current = null;
       socket.removeAllListeners();
       socket.disconnect();
-      socketRef.current = null;
     };
-  }, [exam]);
+  }, [roomId, canMonitor]);
   function action(event: string, payload: object) {
     return new Promise<void>((resolve, reject) => {
       const socket = socketRef.current;
@@ -233,15 +249,13 @@ export function useExamMonitor(exam: Exam | null) {
         });
     });
   }
+  const current = state.roomId === roomId ? state : initialMonitorState;
   return {
-    ...state,
-    synced:
-      state.roomId === exam?.id &&
-      state.synchronized &&
-      state.connection === 'connected',
+    ...current,
+    synced: current.synchronized && current.connection === 'connected',
     students:
-      state.roomId === exam?.id && state.synchronized
-        ? Object.values(state.students)
+      current.synchronized || current.ended
+        ? Object.values(current.students)
         : [],
     start: (examId: string) => {
       if (teacherService.isMock) {
