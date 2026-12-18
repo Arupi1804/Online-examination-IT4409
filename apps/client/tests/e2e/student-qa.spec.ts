@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { WS_NAMESPACE } from '@online-exam/shared';
+import { enterExamFullscreen } from '../fixtures/fullscreen';
 import {
   attemptId,
   buildPaper,
@@ -214,6 +215,7 @@ async function startExam(page: Page) {
   ).toBeVisible();
   status = 'RUNNING';
   io.of(WS_NAMESPACE).emit('exam:started', clock());
+  await enterExamFullscreen(page);
   await expect(
     page.getByRole('heading', { name: 'Bài thi của bạn' }),
   ).toBeVisible();
@@ -252,6 +254,7 @@ for (const viewport of [
     });
     status = 'RUNNING';
     io.of(WS_NAMESPACE).emit('exam:started', clock());
+    await enterExamFullscreen(page);
     await expect(page.getByRole('radio').first()).toBeVisible();
     await expect(
       page.getByText('Đang đồng bộ thời gian', { exact: true }),
@@ -359,6 +362,7 @@ test('QA-KEYBOARD: skip navigation, answer controls and safe modal focus work wi
   ).toBeVisible();
   status = 'RUNNING';
   io.of(WS_NAMESPACE).emit('exam:started', clock());
+  await enterExamFullscreen(page);
   const radio = page.getByRole('radio').first();
   await radio.focus();
   await page.keyboard.press('Space');

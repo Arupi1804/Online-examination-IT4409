@@ -25,7 +25,7 @@ Không có bước `/auth/csrf`, không có `csrfToken` trong response và khôn
 
 Client browser gửi JSON và `credentials: 'include'`; Origin được browser tự đặt. Server từ chối nguồn Origin/Referer khác `CLIENT_ORIGIN`, Fetch Metadata báo cross-site hoặc có Fetch Metadata nhưng không xác định được nguồn. Login/register không nhận form/text payload; yêu cầu `Content-Type: application/json`. Cookie giữ SameSite=Lax. Vi phạm nguồn request bị từ chối với 403 `FORBIDDEN`; không dùng mã CSRF_INVALID hoặc yêu cầu token ngoài contract. Native API clients có thể không gửi Origin/Referer/Fetch Metadata.
 
-`http://localhost:5173` và `http://127.0.0.1:5173` là hai Origin khác nhau. Local mặc định dùng localhost như `.env.example`; frontend phải mở đúng Origin được cấu hình. Playwright dùng localhost và đặt `CLIENT_ORIGIN=http://localhost:5173` cho dev server do nó khởi động. Nếu tái sử dụng dev server đã chạy sẵn, cấu hình của server đó cũng phải khớp. Không bỏ kiểm tra Origin hoặc mở wildcard để giải quyết sai cấu hình.
+`http://localhost:5173` và `http://127.0.0.1:5173` là hai Origin khác nhau. Local mặc định dùng localhost như `.env.example`. Suite Playwright tại root đặt `CLIENT_ORIGIN=http://localhost:5175` cho backend do suite khởi động. Frontend phải mở đúng Origin đã cấu hình.
 
 Mật khẩu thông thường tiếp tục dùng bcrypt cost 12, tương thích hash đã có và seed bcrypt của TV2. OpenAPI giới hạn ký tự, không giới hạn UTF-8 bytes: password Unicode hợp lệ dài hơn 72 bytes được SHA-256/base64 trước bcrypt và lưu với prefix `bcrypt-sha256$`. Verify phân biệt prefix để không cắt mất đuôi Unicode; hash bcrypt cũ vẫn đăng nhập bình thường. Không thay đổi schema DB, không rehash hàng loạt tài khoản.
 

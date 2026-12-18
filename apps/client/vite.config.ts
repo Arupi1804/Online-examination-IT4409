@@ -2,6 +2,8 @@ import { fileURLToPath, URL } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+const apiTarget = `http://127.0.0.1:${process.env.SERVER_PORT ?? '3000'}`;
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -12,8 +14,8 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      '/api': 'http://127.0.0.1:3000',
-      '/socket.io': { target: 'http://127.0.0.1:3000', ws: true },
+      '/api': apiTarget,
+      '/socket.io': { target: apiTarget, ws: true },
     },
   },
 });

@@ -418,6 +418,9 @@ export async function getAttemptResult(
     submittedAt: attempt.submittedAt,
     score: attempt.score?.toNumber() ?? graded.score,
     maxScore: attempt.maxScore?.toNumber() ?? graded.maxScore,
+    answeredCount: questions.filter((q) => q.selectedOptionIds.length > 0)
+      .length,
+    questionCount: questions.length,
     questions: visible
       ? questions.map((q, i) => ({
           ...q,

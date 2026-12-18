@@ -103,6 +103,9 @@ export function buildResult(
     submittedAt: paper.serverTime,
     score: questions.reduce((sum, question) => sum + question.earnedPoints, 0),
     maxScore: questions.reduce((sum, question) => sum + question.points, 0),
+    answeredCount: questions.filter((q) => q.selectedOptionIds.length > 0)
+      .length,
+    questionCount: questions.length,
     questions: published ? questions : null,
   };
 }

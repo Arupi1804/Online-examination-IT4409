@@ -14,7 +14,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/useAuth';
 import { getAuthErrorMessage } from '@/features/auth/auth-errors';
-import { isAuthMock } from '@/features/auth/auth-service';
 
 const nav = [
   { to: '/teacher', label: 'Tổng quan', icon: LayoutDashboard },
@@ -62,12 +61,7 @@ export default function TeacherLayout() {
   }
   return (
     <div className="min-h-svh bg-[#f5f7fb] text-slate-900">
-      {isAuthMock && (
-        <div className="bg-amber-50 px-4 py-1.5 text-center text-xs text-amber-800">
-          Chế độ xem thử · Dữ liệu giáo viên mô phỏng
-        </div>
-      )}
-      <div className="flex min-h-[calc(100svh-28px)]">
+      <div className="flex min-h-svh">
         <aside
           className={`${open ? 'fixed inset-0 z-20 flex w-72' : 'hidden'} flex-col border-r border-slate-200 bg-white p-5 md:sticky md:top-0 md:flex md:h-svh md:w-64 md:shrink-0`}
         >

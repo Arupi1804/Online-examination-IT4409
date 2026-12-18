@@ -8,8 +8,6 @@ export function useProctoring(
   connected: boolean,
   disconnection: ExamDisconnection | null,
 ) {
-  const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
-  const [fullscreenError, setFullscreenError] = useState('');
   const [observed, setObserved] = useState(0);
   const [confirmed, setConfirmed] = useState(0);
   const [unconfirmed, setUnconfirmed] = useState(0);
@@ -22,7 +20,6 @@ export function useProctoring(
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const alive = useRef(true);
-  const ownedFullscreen = useRef(false);
   const send = useCallback((type: ProctorEvent, clientAt: string) => {
     // An emitted log with a missing ACK is never retried: the wire contract
     // has no idempotency key and the server may already have saved it.
@@ -39,12 +36,9 @@ export function useProctoring(
     alive.current = true;
     return () => {
       alive.current = false;
-      if (ownedFullscreen.current && document.fullscreenElement)
-        void document.exitFullscreen().catch(() => undefined);
     };
   }, []);
   useEffect(() => {
-    if (!enabled) return;
     return observeExamDocument(
       document,
       (type) => {
@@ -53,7 +47,6 @@ export function useProctoring(
         setLastEvent(type);
         send(type, new Date().toISOString());
       },
-      setFullscreen,
       (event) => {
         const content = document.querySelector('[data-exam-content]');
         if (!content) return false;
@@ -69,7 +62,7 @@ export function useProctoring(
         );
       },
     );
-  }, [enabled, send]);
+  }, [send]);
   useEffect(() => {
     if (!enabled) {
       handledDisconnect.current = disconnection?.sequence ?? 0;
@@ -97,41 +90,11 @@ export function useProctoring(
     }
   }, [enabled, connected, disconnection, send]);
 
-  async function enterFullscreen() {
-    setFullscreenError('');
-    if (
-      !document.fullscreenEnabled ||
-      !document.documentElement.requestFullscreen
-    ) {
-      setFullscreenError(
-        'Trình duyệt hoặc thiết bị chưa hỗ trợ toàn màn hình. Hãy làm theo hướng dẫn của giáo viên.',
-      );
-      return;
-    }
-    try {
-      await document.documentElement.requestFullscreen();
-      ownedFullscreen.current = true;
-      if (!alive.current || !enabledRef.current) {
-        if (document.fullscreenElement) await document.exitFullscreen();
-        ownedFullscreen.current = false;
-        return;
-      }
-      setFullscreen(true);
-    } catch {
-      if (alive.current)
-        setFullscreenError(
-          'Chưa thể bật toàn màn hình. Bạn có thể thử lại bằng nút bên dưới.',
-        );
-    }
-  }
   return {
-    fullscreen,
-    fullscreenError,
     observed,
     confirmed,
     unconfirmed,
     lastEvent,
     pendingDisconnect,
-    enterFullscreen,
   };
 }

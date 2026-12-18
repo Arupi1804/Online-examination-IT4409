@@ -22,6 +22,10 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useAuth } from '@/features/auth/useAuth';
+import {
+  fullscreenUnsupportedMessage,
+  supportsExamFullscreen,
+} from '../exam-fullscreen';
 import { getRoomErrorMessage, isRoomAuthError } from '../room/room-errors';
 import { forgetRoom } from '../room/room-storage';
 import { roomCodeSchema } from '../room/room-model';
@@ -43,7 +47,9 @@ export default function WaitingRoomPage() {
   const { loading, exam, clock, room, connection, error, retry } =
     useWaitingRoom(user!.id, examId, navigationCode);
   const connected = connection === 'connected';
+  const started = clock?.status === 'RUNNING';
   const ended = clock?.status === 'ENDED';
+  const fullscreenSupported = supportsExamFullscreen();
 
   function leave() {
     forgetRoom(user!.id);
@@ -65,7 +71,7 @@ export default function WaitingRoomPage() {
     );
   // Only a fresh realtime snapshot/event may start navigation. Cached values
   // and the browser clock never start an exam or create an attempt.
-  if (connected && clock?.status === 'RUNNING')
+  if (connected && started && fullscreenSupported)
     return <Navigate to={`/exam/${examId}/take`} replace />;
 
   if (!exam)
@@ -114,6 +120,16 @@ export default function WaitingRoomPage() {
           </p>
         </div>
       </header>
+      {!ended && (
+        <p
+          role={fullscreenSupported ? undefined : 'alert'}
+          className={`rounded-xl border p-4 text-sm leading-6 ${fullscreenSupported ? 'bg-card text-muted-foreground' : 'border-warning/20 bg-warning/10 text-foreground'}`}
+        >
+          {fullscreenSupported
+            ? 'Bài thi yêu cầu giữ toàn màn hình trong suốt quá trình làm bài.'
+            : fullscreenUnsupportedMessage}
+        </p>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-6">
@@ -136,7 +152,9 @@ export default function WaitingRoomPage() {
                   {ended
                     ? 'Kỳ thi đã kết thúc'
                     : connected
-                      ? 'Đã vào phòng, chờ giáo viên bắt đầu'
+                      ? started
+                        ? 'Kỳ thi đã bắt đầu'
+                        : 'Đã vào phòng, chờ giáo viên bắt đầu'
                       : connection === 'failed'
                         ? 'Chưa thể kết nối phòng thi'
                         : connection === 'reconnecting'
@@ -147,7 +165,9 @@ export default function WaitingRoomPage() {
                   {ended
                     ? 'Phòng thi đã đóng. Bạn có thể rời phòng hoặc liên hệ giáo viên.'
                     : connected
-                      ? 'Khi giáo viên bắt đầu, hệ thống sẽ tự chuyển bạn đến trang làm bài.'
+                      ? started
+                        ? 'Bạn cần thiết bị hỗ trợ toàn màn hình để mở bài thi.'
+                        : 'Khi giáo viên bắt đầu, hệ thống sẽ chuyển bạn đến trang làm bài nếu trình duyệt hỗ trợ toàn màn hình.'
                       : 'Trạng thái kỳ thi sẽ được cập nhật sau khi kết nối với máy chủ được khôi phục.'}
                 </p>
               </div>

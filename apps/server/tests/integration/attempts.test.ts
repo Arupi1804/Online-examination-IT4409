@@ -365,6 +365,44 @@ describe.skipIf(!process.env.DATABASE_URL)('attempts API', () => {
     expect(again.body.error.code).toBe('ATTEMPT_LIMIT_REACHED');
   });
 
+  it('allows a late student to start while the exam deadline is still open', async () => {
+    const examId = await newExam();
+    const firstAttempt = (await start(examId)).body.data as Paper;
+    expect(
+      (
+        await request(student).post(
+          `/api/v1/attempts/${firstAttempt.attemptId}/submit`,
+        )
+      ).status,
+    ).toBe(200);
+
+    const lateStudent = appAs({ id: ids.other, role: 'STUDENT' });
+    const lateAttempt = await start(examId, lateStudent);
+    expect(lateAttempt.status).toBe(201);
+    expect(
+      (await prisma.exam.findUniqueOrThrow({ where: { id: examId } })).status,
+    ).toBe('RUNNING');
+  });
+
+  it('keeps the exam open while a student can still use another attempt', async () => {
+    const examId = await newExam({ maxAttempts: 2 });
+    const firstAttempt = (await start(examId)).body.data as Paper;
+    expect(
+      (
+        await request(student).post(
+          `/api/v1/attempts/${firstAttempt.attemptId}/submit`,
+        )
+      ).status,
+    ).toBe(200);
+
+    const retry = await start(examId);
+    expect(retry.status).toBe(201);
+    expect(retry.body.data.attemptId).not.toBe(firstAttempt.attemptId);
+    expect(
+      (await prisma.exam.findUniqueOrThrow({ where: { id: examId } })).status,
+    ).toBe('RUNNING');
+  });
+
   it('autosaves, validates and clears answers, then tells the monitor', async () => {
     const answerSaved = vi.fn();
     const app = appAs({ id: ids.student, role: 'STUDENT' }, { answerSaved });
@@ -539,7 +577,7 @@ describe.skipIf(!process.env.DATABASE_URL)('attempts API', () => {
     ];
     for (const app of strangers) expect((await result(app)).status).toBe(404);
 
-    // Exam still running: score only, nothing that gives answers away.
+    // Exam still running: summary only, nothing that gives answers away.
     const running = await result();
     expect(running.status).toBe(200);
     expect(running.body.data).toMatchObject({
@@ -548,6 +586,8 @@ describe.skipIf(!process.env.DATABASE_URL)('attempts API', () => {
       status: 'SUBMITTED',
       score: 1,
       maxScore: 4,
+      answeredCount: 2,
+      questionCount: 3,
       questions: null,
     });
     expect(JSON.stringify(running.body)).not.toContain('isCorrect');
