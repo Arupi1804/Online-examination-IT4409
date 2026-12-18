@@ -11,7 +11,7 @@ const password = `Live@${token}`;
 let serverRequire: ReturnType<typeof createRequire>;
 function createPrisma() {
   const { PrismaClient } = serverRequire('@prisma/client');
-  return new PrismaClient();
+  return new PrismaClient({ datasourceUrl: process.env.DATABASE_URL });
 }
 let prisma: ReturnType<typeof createPrisma>;
 let studentId: string;
@@ -23,7 +23,6 @@ test.beforeAll(async ({ browserName }, testInfo) => {
   if (!configFile) throw new Error(`Missing config for ${browserName}`);
   const root = dirname(configFile);
   serverRequire = createRequire(join(root, 'apps/server/package.json'));
-  serverRequire('dotenv').config({ path: join(root, '.env') });
   prisma = createPrisma();
   const hash = await serverRequire('bcryptjs').hash(password, 4);
   await prisma.user.create({
@@ -123,8 +122,11 @@ async function joinAndStart(
     student.getByRole('dialog', { name: 'Cần bật toàn màn hình' }),
   ).toBeVisible();
   await expect(
-    student.locator('input[type="radio"], input[type="checkbox"]').first(),
-  ).toBeDisabled();
+    student.getByRole('heading', { name: 'Bài thi của bạn', exact: true }),
+  ).toHaveCount(0);
+  expect(
+    await prisma.attempt.count({ where: { examId, userId: studentId } }),
+  ).toBe(0);
   await enterExamFullscreen(student);
   await expect(
     student.getByText('Đang đồng bộ thời gian', { exact: true }),

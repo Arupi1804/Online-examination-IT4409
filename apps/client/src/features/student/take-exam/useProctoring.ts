@@ -1,8 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  fullscreenUnsupportedMessage,
-  supportsExamFullscreen,
-} from '../exam-fullscreen';
 import type { ExamDisconnection, ProctorEvent } from './exam-model';
 import { observeExamDocument } from './proctor-observer';
 
@@ -12,11 +8,6 @@ export function useProctoring(
   connected: boolean,
   disconnection: ExamDisconnection | null,
 ) {
-  const [fullscreen, setFullscreen] = useState(
-    document.fullscreenElement === document.documentElement,
-  );
-  const [enteringFullscreen, setEnteringFullscreen] = useState(false);
-  const [fullscreenError, setFullscreenError] = useState('');
   const [observed, setObserved] = useState(0);
   const [confirmed, setConfirmed] = useState(0);
   const [unconfirmed, setUnconfirmed] = useState(0);
@@ -29,7 +20,6 @@ export function useProctoring(
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const alive = useRef(true);
-  const ownedFullscreen = useRef(false);
   const send = useCallback((type: ProctorEvent, clientAt: string) => {
     // An emitted log with a missing ACK is never retried: the wire contract
     // has no idempotency key and the server may already have saved it.
@@ -46,12 +36,9 @@ export function useProctoring(
     alive.current = true;
     return () => {
       alive.current = false;
-      if (ownedFullscreen.current && document.fullscreenElement)
-        void document.exitFullscreen().catch(() => undefined);
     };
   }, []);
   useEffect(() => {
-    // Keep the UI in sync even while submission pauses violation reporting.
     return observeExamDocument(
       document,
       (type) => {
@@ -60,8 +47,6 @@ export function useProctoring(
         setLastEvent(type);
         send(type, new Date().toISOString());
       },
-      () =>
-        setFullscreen(document.fullscreenElement === document.documentElement),
       (event) => {
         const content = document.querySelector('[data-exam-content]');
         if (!content) return false;
@@ -105,41 +90,11 @@ export function useProctoring(
     }
   }, [enabled, connected, disconnection, send]);
 
-  async function enterFullscreen() {
-    if (!enabledRef.current || enteringFullscreen) return;
-    setFullscreenError('');
-    if (!supportsExamFullscreen()) {
-      setFullscreenError(fullscreenUnsupportedMessage);
-      return;
-    }
-    setEnteringFullscreen(true);
-    try {
-      await document.documentElement.requestFullscreen();
-      ownedFullscreen.current = true;
-      if (!alive.current || !enabledRef.current) {
-        if (document.fullscreenElement) await document.exitFullscreen();
-        ownedFullscreen.current = false;
-        return;
-      }
-      setFullscreen(document.fullscreenElement === document.documentElement);
-    } catch {
-      if (alive.current)
-        setFullscreenError(
-          'Chưa thể bật toàn màn hình. Bạn có thể thử lại bằng nút bên dưới.',
-        );
-    } finally {
-      if (alive.current) setEnteringFullscreen(false);
-    }
-  }
   return {
-    fullscreen,
-    fullscreenError,
-    enteringFullscreen,
     observed,
     confirmed,
     unconfirmed,
     lastEvent,
     pendingDisconnect,
-    enterFullscreen,
   };
 }

@@ -1,5 +1,6 @@
 import { Maximize, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import type { useExamFullscreen } from '../exam-fullscreen';
 import type { useProctoring } from './useProctoring';
 import type { ProctorEvent } from './exam-model';
 
@@ -12,9 +13,11 @@ const messages: Record<ProctorEvent, string> = {
 
 export function ProctorPanel({
   proctor,
+  fullscreen,
   disabled,
 }: {
   proctor: ReturnType<typeof useProctoring>;
+  fullscreen: ReturnType<typeof useExamFullscreen>;
   disabled: boolean;
 }) {
   return (
@@ -35,16 +38,16 @@ export function ProctorPanel({
         className="h-auto min-h-11 w-full whitespace-normal py-2.5"
         variant="outline"
         onClick={() => {
-          void proctor.enterFullscreen();
+          void fullscreen.enter();
         }}
-        disabled={disabled || proctor.fullscreen}
+        disabled={disabled || fullscreen.active}
       >
         <Maximize aria-hidden="true" />
-        {proctor.fullscreen ? 'Đang toàn màn hình' : 'Vào toàn màn hình'}
+        {fullscreen.active ? 'Đang toàn màn hình' : 'Vào toàn màn hình'}
       </Button>
-      {proctor.fullscreenError && (
+      {fullscreen.error && (
         <p role="alert" className="text-warning">
-          {proctor.fullscreenError}
+          {fullscreen.error}
         </p>
       )}
       {proctor.observed > 0 && (

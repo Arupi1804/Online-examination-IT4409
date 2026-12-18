@@ -174,7 +174,8 @@ thêm log mất ACK. Cờ gộp này được giữ qua cả thao tác kết n�
 heartbeat được xác nhận thành công mới bắt đầu chu kỳ theo dõi tiếp theo.
 
 Toàn màn hình là bắt buộc khi làm bài. Phòng chờ kiểm tra trình duyệt có hỗ
-trợ toàn màn hình và trang làm bài kiểm tra lại trước khi gọi API mở lượt thi.
+trợ toàn màn hình và trang làm bài chỉ gọi API mở lượt khi trình duyệt đã vào
+toàn màn hình thành công.
 Hộp thoại yêu cầu bật toàn màn hình chỉ đóng khi toàn bộ trang đã vào
 fullscreen. Escape không bỏ qua yêu cầu. Nếu trình duyệt từ chối, thí sinh có
 thể thử lại hoặc về trang nhập mã. Khi thoát fullscreen trong lúc làm bài,
@@ -227,9 +228,10 @@ PostgreSQL/Redis/backend thật.
 ## Kiểm thử toàn luồng với backend thật
 
 Chạy PostgreSQL/Redis và chuẩn bị database kiểm thử có đủ SQL trong
-`database/init`. Tại root, dùng `pnpm.cmd test:e2e`. Cấu hình tự chạy server
-và Vite, tắt mock Auth/student/teacher. Có thể trỏ `DATABASE_URL` và `REDIS_URL`
-trong terminal sang môi trường QA riêng mà không sửa `.env`.
+`database/init`. Đặt `DATABASE_URL` và `REDIS_URL` của môi trường kiểm thử
+trong terminal, rồi chạy `pnpm.cmd test:e2e` tại root. Suite khởi động backend
+ở cổng 3001 và Vite ở cổng 5175 từ checkout hiện tại. Backend và Prisma của
+suite dùng chung `DATABASE_URL` từ terminal.
 
 `tests/e2e/student-live.spec.ts` tạo tài khoản UUID riêng, kiểm tra tạo câu
 hỏi và kỳ thi trên UI giáo viên, công bố, phòng chờ, bắt đầu, bắt buộc

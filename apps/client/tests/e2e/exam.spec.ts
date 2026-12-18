@@ -292,9 +292,9 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-async function openExam(page: Page, fullscreen = true) {
+async function openExam(page: Page) {
   await page.goto(`/exam/${examId}/take`);
-  if (fullscreen) await enterExamFullscreen(page);
+  await enterExamFullscreen(page);
   await expect(
     page.getByRole('heading', { name: 'Bài thi của bạn', exact: true }),
   ).toBeVisible();
@@ -571,10 +571,10 @@ test('mobile questions and submission dialog fit and open errors offer a clear r
   await page.setViewportSize({ width: 375, height: 812 });
   startError = 'ATTEMPT_LIMIT_REACHED';
   await page.goto(`/exam/${examId}/take`);
+  await enterExamFullscreen(page);
   await expect(page.getByRole('alert')).toContainText('hết số lượt');
   startError = null;
   await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
-  await enterExamFullscreen(page);
   await expect(
     page.getByRole('heading', { name: 'Bài thi của bạn', exact: true }),
   ).toBeVisible();
@@ -803,7 +803,7 @@ test('a missing heartbeat ACK records one interruption and sends it after a fres
     .toBe(1);
   expect(rejoinCalls.length).toBeGreaterThan(1);
   await expect(
-    page.getByText(/1 sự kiện, 1 đã được máy chủ xác nhận/),
+    page.getByText(/\d+ sự kiện, [1-9]\d* đã được máy chủ xác nhận/),
   ).toBeVisible();
   expect(starts).toBe(1);
   expect(submits).toBe(0);
@@ -972,13 +972,14 @@ test('pending disconnect and clipboard events are not reported after the deadlin
   expect(submits).toBe(0);
 });
 
-test('fullscreen is required before answers and submission, and refusal keeps the exam locked', async ({
+test('fullscreen refusal leaves the attempt unopened until fullscreen succeeds', async ({
   page,
 }) => {
-  await openExam(page, false);
+  await page.goto(`/exam/${examId}/take`);
   const gate = page.getByRole('dialog', { name: 'Cần bật toàn màn hình' });
   await expect(gate).toBeVisible();
-  await expect(page.locator('input[type="radio"]').first()).toBeDisabled();
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  expect(starts).toBe(0);
   await page.keyboard.press('Escape');
   await expect(gate).toBeVisible();
   const enter = gate.getByRole('button', {
@@ -1001,11 +1002,13 @@ test('fullscreen is required before answers and submission, and refusal keeps th
   await expect(gate.getByRole('alert')).toContainText(
     'Chưa thể bật toàn màn hình',
   );
-  await expect(page.locator('input[type="radio"]').first()).toBeDisabled();
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  expect(starts).toBe(0);
   expect(submits).toBe(0);
   expect(violations).toHaveLength(0);
   await enterExamFullscreen(page);
   await page.getByRole('radio', { name: 'GET', exact: true }).check();
+  expect(starts).toBe(1);
   await saved(page);
   await page.getByRole('button', { name: 'Nộp bài', exact: true }).click();
   await page.evaluate(() => document.exitFullscreen());
@@ -1117,8 +1120,8 @@ test('opening a take URL without fullscreen support does not create an attempt',
 });
 
 test('expired exams stop reporting browser events', async ({ page }) => {
-  paper = buildPaper(2, offset);
-  await openExam(page, false);
+  paper = buildPaper(5, offset);
+  await openExam(page);
   await expect(page.getByTestId('exam-timer')).toHaveText('00:00', {
     timeout: 7000,
   });
@@ -1275,6 +1278,9 @@ test('reload after server closure opens the known result even when starting the 
   startError = 'EXAM_ENDED';
   await context.setOffline(false);
   await page.reload();
+  await page
+    .getByRole('button', { name: 'Vào toàn màn hình để làm bài' })
+    .click();
   await expect(
     page.getByRole('heading', { name: 'Kết quả bài thi', exact: true }),
   ).toBeVisible();

@@ -13,7 +13,6 @@ test.beforeAll(({ browserName }, testInfo) => {
   serverRequire = createRequire(
     join(repositoryRoot, 'apps/server/package.json'),
   );
-  serverRequire('dotenv').config({ path: join(repositoryRoot, '.env') });
 });
 test('client reaches the API through the development proxy', async ({
   page,
@@ -85,7 +84,7 @@ test('student registers, restores its cookie session and logs out through the re
   baseURL,
 }) => {
   const { PrismaClient } = serverRequire('@prisma/client');
-  const prisma = new PrismaClient();
+  const prisma = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL });
   const email = `student-e2e-${randomUUID()}@example.test`;
   const password = `E2e@${randomUUID()}`;
   const name = 'Thí sinh kiểm thử hệ thống';

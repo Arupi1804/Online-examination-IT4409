@@ -29,9 +29,10 @@ schema/dữ liệu của database hiện có. Ảnh của luồng backend thật
   REST bị chặn bằng Playwright fixtures và Socket.IO test server tại `/exam`.
   Không khởi động backend dự án; cần để trống cổng 5174 và 5190.
 - `pnpm.cmd test:e2e`: toàn luồng qua Vite proxy, Express, PostgreSQL và Redis thật.
-  Cần `.env` hợp lệ, database đã có schema theo `database/README.md` và cổng
-  3000/5173 còn trống. Test tạo email UUID riêng, thu hồi session và xóa đúng
-  dữ liệu đã tạo trong bước dọn dẹp. Dùng database phát triển/kiểm thử. Hai
+  Đặt `DATABASE_URL` và `REDIS_URL` của môi trường kiểm thử trong terminal.
+  Database cần schema theo `database/README.md`. Suite khởi động backend ở
+  cổng 3001 và Vite ở cổng 5175. Test tạo email UUID riêng, thu hồi session và
+  xóa đúng dữ liệu đã tạo trong bước dọn dẹp. Hai
   suite trình duyệt cần chạy lần lượt để các lần vào/thoát fullscreen không
   ảnh hưởng lẫn nhau.
 - `pnpm.cmd check`: kiểm tra cả workspace. Đặt `AUTH_DATABASE_URL` và
