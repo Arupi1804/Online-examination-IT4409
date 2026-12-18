@@ -252,11 +252,7 @@ test('visibility and fullscreen observers report transitions once, skip initial 
     fullscreenElement: null as Element | null,
   });
   const events: string[] = [];
-  const stop = observeExamDocument(
-    target,
-    (event) => events.push(event),
-    () => undefined,
-  );
+  const stop = observeExamDocument(target, (event) => events.push(event));
   target.dispatchEvent(new Event('visibilitychange'));
   assert.equal(events.length, 0);
   target.visibilityState = 'visible';
@@ -290,7 +286,6 @@ test('clipboard observation is scoped, leaves default behavior intact and remove
   const stop = observeExamDocument(
     target,
     (event) => events.push(event),
-    () => undefined,
     () => insideExam,
   );
   for (const type of ['copy', 'cut', 'paste'])

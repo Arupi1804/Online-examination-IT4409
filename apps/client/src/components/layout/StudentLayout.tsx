@@ -4,7 +4,6 @@ import { GraduationCap, LoaderCircle, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/useAuth';
 import { getAuthErrorMessage } from '@/features/auth/auth-errors';
-import { isAuthMock } from '@/features/auth/auth-service';
 
 export default function StudentLayout() {
   const { user, checking, sessionError, retrySession, logout } = useAuth();
@@ -67,11 +66,6 @@ export default function StudentLayout() {
       >
         Đến nội dung chính
       </a>
-      {isAuthMock && (
-        <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-xs text-amber-800">
-          Bản xem thử · Phiên đăng nhập mô phỏng trên trình duyệt
-        </div>
-      )}
       <header className="border-b bg-card">
         <div className="mx-auto flex min-h-20 max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
           <Link

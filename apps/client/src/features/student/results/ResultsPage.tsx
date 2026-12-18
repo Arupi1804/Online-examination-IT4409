@@ -12,7 +12,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useAuth } from '@/features/auth/useAuth';
-import { examService, isExamMock } from '../take-exam/exam-service';
+import { examService } from '../take-exam/exam-service';
 import {
   readAttemptReference,
   saveAttemptReference,
@@ -155,11 +155,6 @@ export default function ResultsPage() {
           Tải lại kết quả
         </Button>
       </header>
-      {isExamMock && (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-800">
-          Kết quả mô phỏng của bài thi mẫu, dùng để thử giao diện.
-        </p>
-      )}
       <div className="grid gap-5 sm:grid-cols-[1.05fr_1fr]">
         <section
           aria-labelledby="score-title"
@@ -180,7 +175,16 @@ export default function ResultsPage() {
               / {result.maxScore.toLocaleString('vi-VN')}
             </span>
           </p>
-          <p className="mt-5 text-sm leading-6 text-blue-100/80">
+          <p
+            className="mt-5 text-sm text-blue-100"
+            data-testid="result-answered"
+          >
+            Số câu đã làm{' '}
+            <strong className="ml-1 font-semibold tabular-nums text-white">
+              {result.answeredCount} / {result.questionCount}
+            </strong>
+          </p>
+          <p className="mt-2 text-sm leading-6 text-blue-100/80">
             Điểm được máy chủ xác nhận cho bài làm này.
           </p>
         </section>

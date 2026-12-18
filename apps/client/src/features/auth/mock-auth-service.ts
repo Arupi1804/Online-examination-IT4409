@@ -34,7 +34,7 @@ export function createMockAuthService({
   const teacher: AuthUser = {
     id: '96ed2849-40c0-4e85-85d4-a85f3aff1f02',
     email: 'teacher@test.com',
-    name: 'Giáo viên dùng thử',
+    name: 'Giáo viên',
     role: 'TEACHER',
   };
   const accounts = new Map<

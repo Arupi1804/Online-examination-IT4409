@@ -20,8 +20,14 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useAuth } from '@/features/auth/useAuth';
-import { examService, isExamMock } from './exam-service';
 import {
+  isExamFullscreen,
+  supportsExamFullscreen,
+  useExamFullscreen,
+} from '../exam-fullscreen';
+import { examService } from './exam-service';
+import {
+  ExamError,
   getExamErrorMessage,
   isExamAuthError,
   hasExamErrorCode,
@@ -39,49 +45,71 @@ import { ProctorPanel } from './ProctorPanel';
 import { QuestionCard } from './QuestionCard';
 import { SubmitExamDialog } from './SubmitExamDialog';
 import { UnsavedAnswersDialog } from './UnsavedAnswersDialog';
+import { FullscreenRequiredDialog } from './FullscreenRequiredDialog';
 import type { StudentOutletContext } from '@/components/layout/student-outlet';
 
 export default function ExamPage() {
   const { examId = '' } = useParams<{ examId: string }>();
-  const { user, retrySession } = useAuth();
+  const { user } = useAuth();
+  const userId = user!.id;
+  return (
+    <ExamAttempt key={`${userId}:${examId}`} examId={examId} userId={userId} />
+  );
+}
+
+function ExamAttempt({ examId, userId }: { examId: string; userId: string }) {
+  const { retrySession } = useAuth();
+  const fullscreen = useExamFullscreen();
   const [loaded, setLoaded] = useState<LoadedAttempt | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [attempt, setAttempt] = useState(0);
   const [resultAttempt, setResultAttempt] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const mounted = useRef(false);
+  const openingRef = useRef(false);
   useEffect(() => {
-    let active = true;
-    setLoaded(null);
-    setError(null);
-    setResultAttempt(null);
-    examService
-      .start(user!.id, examId)
-      .then((result) => {
-        if (active) {
-          saveAttemptReference(user!.id, examId, result.paper.attemptId);
-          setLoaded(result);
-        }
-      })
-      .catch((caught: unknown) => {
-        if (active) {
-          const known = readAttemptReference(user!.id, examId);
-          if (
-            known &&
-            [
-              'ATTEMPT_ALREADY_SUBMITTED',
-              'ATTEMPT_LIMIT_REACHED',
-              'EXAM_ENDED',
-            ].some((code) => hasExamErrorCode(caught, code))
-          ) {
-            setResultAttempt(known);
-            return;
-          }
-          setError(caught);
-        }
-      });
+    mounted.current = true;
     return () => {
-      active = false;
+      mounted.current = false;
     };
-  }, [user, examId, attempt]);
+  }, []);
+
+  async function openAttempt() {
+    if (openingRef.current) return;
+    openingRef.current = true;
+    setError(null);
+    try {
+      if (
+        !(await fullscreen.enter()) ||
+        !mounted.current ||
+        !isExamFullscreen()
+      )
+        return;
+      setOpening(true);
+      const result = await examService.start(userId, examId);
+      if (mounted.current) {
+        saveAttemptReference(userId, examId, result.paper.attemptId);
+        setLoaded(result);
+      }
+    } catch (caught) {
+      if (!mounted.current) return;
+      const known = readAttemptReference(userId, examId);
+      if (
+        known &&
+        [
+          'ATTEMPT_ALREADY_SUBMITTED',
+          'ATTEMPT_LIMIT_REACHED',
+          'EXAM_ENDED',
+        ].some((code) => hasExamErrorCode(caught, code))
+      ) {
+        setResultAttempt(known);
+        return;
+      }
+      setError(caught);
+    } finally {
+      openingRef.current = false;
+      if (mounted.current) setOpening(false);
+    }
+  }
 
   if (resultAttempt)
     return (
@@ -90,22 +118,26 @@ export default function ExamPage() {
         replace
       />
     );
-  if (error !== null)
+  const attemptError =
+    !loaded && !supportsExamFullscreen()
+      ? new ExamError('FULLSCREEN_UNSUPPORTED')
+      : error;
+  if (attemptError !== null)
     return (
       <Card className="mx-auto my-10 max-w-lg gap-5 border p-6 sm:p-8">
         <h1 className="text-2xl font-semibold">Chưa thể mở bài thi</h1>
         <p role="alert" className="text-base leading-7 text-muted-foreground">
-          {getExamErrorMessage(error)}
+          {getExamErrorMessage(attemptError)}
         </p>
         <div className="flex flex-wrap items-center gap-4">
           <Button
             onClick={
-              isExamAuthError(error)
+              isExamAuthError(attemptError)
                 ? retrySession
-                : () => setAttempt((value) => value + 1)
+                : () => void openAttempt()
             }
           >
-            {isExamAuthError(error) ? 'Đăng nhập lại' : 'Thử lại'}
+            {isExamAuthError(attemptError) ? 'Đăng nhập lại' : 'Thử lại'}
           </Button>
           <Link
             to="/join"
@@ -115,6 +147,14 @@ export default function ExamPage() {
           </Link>
         </div>
       </Card>
+    );
+  if (!loaded && !opening)
+    return (
+      <FullscreenRequiredDialog
+        error={fullscreen.error}
+        entering={fullscreen.entering}
+        onEnter={() => void openAttempt()}
+      />
     );
   if (!loaded)
     return (
@@ -133,7 +173,8 @@ export default function ExamPage() {
     <ExamWorkspace
       key={loaded.paper.attemptId}
       loaded={loaded}
-      userId={user!.id}
+      userId={userId}
+      fullscreen={fullscreen}
     />
   );
 }
@@ -141,9 +182,11 @@ export default function ExamPage() {
 function ExamWorkspace({
   loaded,
   userId,
+  fullscreen,
 }: {
   loaded: LoadedAttempt;
   userId: string;
+  fullscreen: ReturnType<typeof useExamFullscreen>;
 }) {
   const { paper } = loaded;
   const session = useExamSession(loaded, userId);
@@ -166,7 +209,6 @@ function ExamWorkspace({
     (question) => session.answers[question.questionId]?.length,
   ).length;
   const expired = remaining === 0 || session.closed;
-  const disabled = expired || session.fatalError !== null || session.submitting;
   const proctor = useProctoring(
     !expired &&
       !session.receipt &&
@@ -176,6 +218,17 @@ function ExamWorkspace({
     session.connected && session.browserOnline,
     session.disconnection,
   );
+  const fullscreenRequired =
+    !expired &&
+    !session.receipt &&
+    session.fatalError === null &&
+    !session.submitting &&
+    !fullscreen.active;
+  const disabled =
+    expired ||
+    session.fatalError !== null ||
+    session.submitting ||
+    !fullscreen.active;
   const submitDisabled =
     disabled || !session.connected || !session.browserOnline;
   const { beforeLogout } = useOutletContext<StudentOutletContext>();
@@ -261,12 +314,6 @@ function ExamWorkspace({
           </div>
         </div>
       </header>
-      {isExamMock && (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-800">
-          Bài thi mô phỏng · Đáp án và thời gian được lưu riêng trên trình duyệt
-          để thử giao diện.
-        </p>
-      )}
       {(!session.browserOnline || !session.connected) && !session.receipt && (
         <section
           data-testid="network-status"
@@ -411,7 +458,9 @@ function ExamWorkspace({
           flagged={flagged}
           disabled={disabled}
           saveStatus={session.statuses[question.questionId] ?? 'saved'}
-          onChoose={(value) => session.choose(question.questionId, value)}
+          onChoose={(value) => {
+            if (isExamFullscreen()) session.choose(question.questionId, value);
+          }}
           onFlag={() =>
             setUI((current) => ({
               ...current,
@@ -524,7 +573,11 @@ function ExamWorkspace({
               </>
             )}
           </div>
-          <ProctorPanel proctor={proctor} disabled={disabled} />
+          <ProctorPanel
+            proctor={proctor}
+            fullscreen={fullscreen}
+            disabled={disabled}
+          />
         </aside>
       </div>
       {confirming && (
@@ -537,13 +590,14 @@ function ExamWorkspace({
           disabled={
             expired ||
             session.fatalError !== null ||
+            !fullscreen.active ||
             !session.connected ||
             !session.browserOnline
           }
           error={session.submitError}
           onClose={() => setConfirming(false)}
           onConfirm={() => {
-            void session.submit();
+            if (isExamFullscreen()) void session.submit();
           }}
           onRetry={session.retrySaving}
         />
@@ -557,6 +611,15 @@ function ExamWorkspace({
           onLeave={() => {
             session.discardPending();
             blocker.proceed();
+          }}
+        />
+      )}
+      {fullscreenRequired && (
+        <FullscreenRequiredDialog
+          error={fullscreen.error}
+          entering={fullscreen.entering}
+          onEnter={() => {
+            void fullscreen.enter();
           }}
         />
       )}

@@ -103,7 +103,7 @@ Nginx phục vụ client tại 5173 và proxy API/WebSocket. Đây là local HTT
 
 Trước E2E lần đầu: `pnpm exec playwright install chromium`. CI cài browser và chạy E2E.
 
-Frontend local và Playwright mặc định dùng `http://localhost:5173`, khớp `CLIENT_ORIGIN` trong `.env.example`. `127.0.0.1` là Origin khác và POST Auth sẽ bị từ chối nếu server chỉ cho localhost. Playwright đặt Origin localhost cho server do nó khởi động; nếu tái sử dụng server đang chạy, cấu hình của server đó phải khớp. Giữ kiểm tra Origin thay vì mở wildcard.
+Frontend local mặc định dùng `http://localhost:5173`, khớp `CLIENT_ORIGIN` trong `.env.example`. Suite Playwright tại root khởi động frontend ở `http://localhost:5175` và backend ở cổng 3001. Đặt `DATABASE_URL` và `REDIS_URL` của môi trường kiểm thử trong terminal trước khi chạy. `localhost` và `127.0.0.1` là hai Origin khác nhau.
 
 Thêm dependency vào đúng package bằng `pnpm --filter @online-exam/server add <package>`; công cụ chung dùng `pnpm add -Dw <package>`. Chỉ commit lockfile root; không commit `.env`, `dist`, `node_modules`.
 

@@ -13,7 +13,6 @@ type ObservedDocument = Pick<
 export function observeExamDocument(
   target: ObservedDocument,
   onEvent: (type: ProctorEvent) => void,
-  onFullscreen: (active: boolean) => void,
   acceptsClipboard: (event: Event) => boolean = () => false,
 ) {
   let visibility = target.visibilityState;
@@ -27,7 +26,6 @@ export function observeExamDocument(
     const next = !!target.fullscreenElement;
     if (fullscreen && !next) onEvent('FULLSCREEN_EXIT');
     fullscreen = next;
-    onFullscreen(next);
   }
   function clipboardChanged(event: Event) {
     if (acceptsClipboard(event)) onEvent('COPY_PASTE');

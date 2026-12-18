@@ -3,11 +3,9 @@ import {
   ArrowUpRight,
   Check,
   CheckCheck,
-  FlaskConical,
   GraduationCap,
   PencilLine,
 } from 'lucide-react';
-import { isAuthMock } from './auth-service';
 
 function Brand({ light = false }: { light?: boolean }) {
   return (
@@ -111,12 +109,6 @@ export function AuthLayout({ children }: { children: ReactNode }) {
           <span className="hidden text-xs font-medium tracking-wider text-muted-foreground lg:inline">
             CỔNG THI TRỰC TUYẾN
           </span>
-          {isAuthMock && (
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800">
-              <FlaskConical className="size-3.5" aria-hidden="true" /> Bản xem
-              thử
-            </span>
-          )}
         </header>
         <div className="flex flex-1 items-center justify-center py-10 sm:py-12">
           <div className="w-full max-w-[420px]">{children}</div>
