@@ -65,6 +65,8 @@ Chế độ `external` vẫn cần khi thành viên nhóm chạy từ laptop ch�
 
 Mỗi cookie phải thuộc một học sinh khác nhau và còn hiệu lực trong suốt lần chạy. File này chứa thông tin đăng nhập; lưu ngoài repo và chỉ chia sẻ qua kênh tin cậy. Chế độ này không cần kết nối PostgreSQL/Redis hoặc `SESSION_SECRET` của production, không tự tạo/xóa tài khoản hay kỳ thi. Các attempt và đáp án kiểm thử **sẽ tồn tại trên hệ thống đích**.
 
+Script từ chối file có giá trị `connect.sid` trùng. Mỗi lượt làm bài chỉ được tính một lần và mốc có `attemptId` trùng được báo không đạt.
+
 ```powershell
 node apps/server/scripts/load-exam.mjs --mode=external --base-url=https://exam.example.edu --exam-id=11111111-1111-4111-8111-111111111111 --room-code=ABC234 --participants-file=C:\secure\students.json --max=400
 ```

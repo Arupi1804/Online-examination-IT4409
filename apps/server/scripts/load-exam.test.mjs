@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { Server } from 'socket.io';
 import { findPassingInterval } from './load-exam-search.mjs';
+import { cleanupLoadExam } from './load-exam-cleanup.mjs';
 
 const script = fileURLToPath(new URL('./load-exam.mjs', import.meta.url));
 const root = resolve(dirname(script), '../../..');
@@ -110,10 +111,59 @@ test('external mode rejects repeated binary trials', async () => {
   assert.match(result.stderr, /--repeats is only available/);
 });
 
+for (const failingStore of ['Redis', 'PostgreSQL']) {
+  test(`cleanup still processes both stores when ${failingStore} fails`, async () => {
+    const calls = [];
+    const redis = {
+      isOpen: true,
+      async del() {
+        calls.push('Redis delete');
+        if (failingStore === 'Redis') throw new Error('fixture error');
+      },
+      async quit() {
+        calls.push('Redis disconnect');
+      },
+    };
+    const deleteMany = async () => {};
+    const prisma = {
+      proctorLog: { deleteMany },
+      answerSelectedOption: { deleteMany },
+      answer: { deleteMany },
+      attempt: { deleteMany },
+      exam: {
+        async delete() {
+          calls.push('PostgreSQL delete');
+          if (failingStore === 'PostgreSQL') throw new Error('fixture error');
+        },
+      },
+      user: { deleteMany },
+      async $disconnect() {
+        calls.push('PostgreSQL disconnect');
+      },
+    };
+    await assert.rejects(
+      cleanupLoadExam({
+        redis,
+        prisma,
+        sessions: [],
+        keyPrefix: 'load-test',
+        examId,
+        prefix: 'load-fixture',
+      }),
+      new RegExp(`${failingStore} delete: fixture error`),
+    );
+    assert.deepEqual(calls.sort(), [
+      'PostgreSQL delete',
+      'PostgreSQL disconnect',
+      'Redis delete',
+      'Redis disconnect',
+    ]);
+  });
+}
+
 /**
- * Dựng HTTP và Socket.IO giả thay cho server thi thật. Ba lần chạy kiểm tra
- * stdout chỉ chứa số học sinh đạt và stderr có tiến độ khi mọi thao tác thành
- * công, khi một lần lưu đáp án lỗi và khi p95 vượt ngưỡng trong file riêng.
+ * Dựng HTTP và Socket.IO giả để kiểm tra kết quả đo, lỗi lưu đáp án, p95
+ * và trường hợp danh sách có session hoặc lượt làm bài trùng.
  */
 test('external mode prints only the highest passing student count', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'load-exam-test-'));
@@ -125,16 +175,16 @@ test('external mode prints only the highest passing student count', async () => 
       'utf8',
     ),
   );
-  await writeFile(
-    participants,
-    JSON.stringify([
-      { cookie: 'connect.sid=student1' },
-      { cookie: 'connect.sid=student2' },
-    ]),
-  );
+  const distinctParticipants = [
+    { cookie: 'connect.sid=student1' },
+    { cookie: 'connect.sid=student2' },
+  ];
+  await writeFile(participants, JSON.stringify(distinctParticipants));
   await writeFile(thresholds, JSON.stringify({ ...defaults, maxErrorRate: 0 }));
 
   let failSecondSave = false;
+  let slowAnswerSave = false;
+  let sharedAttemptId;
   const server = createServer((request, response) => {
     response.setHeader('Content-Type', 'application/json');
     const path = request.url;
@@ -145,7 +195,7 @@ test('external mode prints only the highest passing student count', async () => 
       response.end(
         JSON.stringify({
           data: {
-            attemptId: randomUUID(),
+            attemptId: sharedAttemptId ?? randomUUID(),
             questions: [
               { questionId: randomUUID(), options: [{ id: randomUUID() }] },
             ],
@@ -156,6 +206,8 @@ test('external mode prints only the highest passing student count', async () => 
       if (failSecondSave && request.headers.cookie === 'connect.sid=student2') {
         response.statusCode = 500;
         response.end('{"error":{"code":"INTERNAL_ERROR"}}');
+      } else if (slowAnswerSave) {
+        setTimeout(() => response.end('{"data":{}}'), 30);
       } else response.end('{"data":{}}');
     } else {
       response.statusCode = 404;
@@ -200,11 +252,40 @@ test('external mode prints only the highest passing student count', async () => 
     assert.match(saveFailure.stderr, /Mốc 2 KHÔNG ĐẠT/);
     assert.match(saveFailure.stderr, /answerSave: lỗi/);
     failSecondSave = false;
+
+    await writeFile(
+      thresholds,
+      JSON.stringify({ ...defaults, minActiveRatio: 0.5 }),
+    );
+    sharedAttemptId = randomUUID();
+    const duplicateAttempt = await run(common);
+    assert.equal(duplicateAttempt.code, 0);
+    assert.equal(duplicateAttempt.stdout, '1\n');
+    assert.match(duplicateAttempt.stderr, /lượt làm bài trùng: 1/);
+    sharedAttemptId = undefined;
+
+    await writeFile(
+      participants,
+      JSON.stringify([
+        distinctParticipants[0],
+        { cookie: 'connect.sid=student1; preference=fixture' },
+      ]),
+    );
+    const duplicateSession = await run(common);
+    assert.equal(duplicateSession.code, 1);
+    assert.equal(duplicateSession.stdout, '');
+    assert.match(
+      duplicateSession.stderr,
+      /Participants need distinct valid connect\.sid cookies/,
+    );
+    await writeFile(participants, JSON.stringify(distinctParticipants));
+
+    slowAnswerSave = true;
     await writeFile(
       thresholds,
       JSON.stringify({
         ...defaults,
-        p95Ms: { ...defaults.p95Ms, answerSave: 0.001 },
+        p95Ms: { ...defaults.p95Ms, answerSave: 10 },
       }),
     );
     const slowSave = await run(common);

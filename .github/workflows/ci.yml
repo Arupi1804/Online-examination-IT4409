@@ -47,6 +47,7 @@ jobs:
             pnpm --filter @online-exam/server exec prisma db execute --file "../../$file" --schema prisma/schema.prisma
           done
       - run: pnpm check
+      - run: pnpm test:load:exam:unit
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e --project=chromium
       - name: Student UI and realtime namespace fixtures

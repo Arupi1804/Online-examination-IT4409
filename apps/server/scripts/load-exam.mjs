@@ -7,6 +7,7 @@ import { performance } from 'node:perf_hooks';
 import { config } from 'dotenv';
 import { io } from 'socket.io-client';
 import { ACCEPTED_GAP, findPassingInterval } from './load-exam-search.mjs';
+import { cleanupLoadExam } from './load-exam-cleanup.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 config({ path: resolve(root, '.env') });
@@ -178,6 +179,7 @@ const redis =
   mode !== 'external' && search !== 'binary'
     ? (await import('redis')).createClient({ url: process.env.REDIS_URL })
     : null;
+redis?.on('error', (error) => logProgress(`Redis: ${error.message}`));
 const sockets = [];
 const sessions = [];
 let examId;
@@ -354,16 +356,16 @@ async function prepareExternal() {
   if (!Array.isArray(entries) || entries.length < max)
     throw new Error(`Participants file must contain at least ${max} students`);
   const cookies = entries.slice(0, max).map((item) => item?.cookie);
+  const sessionValues = cookies.map((value) =>
+    typeof value === 'string' && !/[\r\n]/.test(value)
+      ? /(?:^|;\s*)connect\.sid=([^;]+)/.exec(value)?.[1].trim()
+      : undefined,
+  );
   if (
-    cookies.some(
-      (value) =>
-        typeof value !== 'string' ||
-        !/(^|;\s*)connect\.sid=/.test(value) ||
-        /[\r\n]/.test(value),
-    ) ||
-    new Set(cookies).size !== cookies.length
+    sessionValues.some((value) => !value) ||
+    new Set(sessionValues).size !== cookies.length
   )
-    throw new Error('Participants need distinct valid Cookie headers');
+    throw new Error('Participants need distinct valid connect.sid cookies');
   students = cookies.map((value) => ({ cookie: value }));
   logProgress('Đang kiểm tra API và xác thực học sinh đầu tiên...');
   await checkHealth();
@@ -648,9 +650,16 @@ async function enter(student) {
     });
     return steps;
   }
-  const started = await timed('attemptStart', () =>
-    request(`/api/v1/exams/${examId}/attempts`, 'POST', student),
-  );
+  const started = await timed('attemptStart', async () => {
+    const paper = await request(
+      `/api/v1/exams/${examId}/attempts`,
+      'POST',
+      student,
+    );
+    if (typeof paper?.attemptId !== 'string' || !paper.attemptId)
+      throw new Error('INVALID_ATTEMPT_ID');
+    return paper;
+  });
   steps.push(started);
   if (started.ok) student.paper = started.value;
   return steps;
@@ -674,7 +683,12 @@ async function stage(target, previous) {
     );
   const samples = (await Promise.all(arrivals)).flat();
   if (interrupted) throw new Error('Load test interrupted');
-  const active = students.slice(0, target).filter((student) => student.paper);
+  const started = students.slice(0, target).filter((student) => student.paper);
+  const byAttempt = new Map(
+    started.map((student) => [student.paper.attemptId, student]),
+  );
+  const active = [...byAttempt.values()];
+  const duplicateAttempts = started.length - active.length;
   logProgress(
     `Mốc ${target}: ${active.length}/${target} học sinh đã vào bài; đang lưu đáp án và gửi heartbeat...`,
   );
@@ -725,6 +739,8 @@ async function stage(target, previous) {
   if (interrupted) throw new Error('Load test interrupted');
   const metrics = summarize(samples);
   const violations = [];
+  if (duplicateAttempts)
+    violations.push(`lượt làm bài trùng: ${duplicateAttempts}`);
   for (const [name, metric] of Object.entries(metrics)) {
     if (metric.errorRate > thresholds.maxErrorRate)
       violations.push(`${name}: lỗi ${(metric.errorRate * 100).toFixed(1)}%`);
@@ -759,44 +775,16 @@ async function stage(target, previous) {
 async function cleanup() {
   for (const socket of sockets) socket.disconnect();
   if (mode === 'external') return;
-  try {
-    if (redis.isOpen) {
-      for (let i = 0; i < sessions.length; i += 200) {
-        const keys = sessions
-          .slice(i, i + 200)
-          .flatMap(({ sid, userId }) => [
-            `${keyPrefix}:sess:${sid}`,
-            `${keyPrefix}:auth:user:${userId}:active_session`,
-            `${keyPrefix}:rl:ws:${userId}:room_join`,
-            `${keyPrefix}:rl:ws:${userId}:proctor_heartbeat`,
-          ]);
-        if (keys.length) await redis.del(keys);
-      }
-      if (examId)
-        await redis.del([
-          `${keyPrefix}:exam:${examId}:runtime`,
-          `${keyPrefix}:exam:${examId}:presence`,
-          `${keyPrefix}:exam:${examId}:offline_notified`,
-        ]);
-    }
-    if (examId) {
-      await prisma.proctorLog.deleteMany({ where: { attempt: { examId } } });
-      await prisma.answerSelectedOption.deleteMany({
-        where: { answer: { examId } },
-      });
-      await prisma.answer.deleteMany({ where: { examId } });
-      await prisma.attempt.deleteMany({ where: { examId } });
-      await prisma.exam.delete({ where: { id: examId } });
-    }
-    if (questionId) await prisma.question.delete({ where: { id: questionId } });
-    await prisma.user.deleteMany({
-      where: { email: { startsWith: `${prefix}-` } },
-    });
-    if (teacherId) await prisma.user.deleteMany({ where: { id: teacherId } });
-  } finally {
-    if (redis.isOpen) await redis.quit();
-    await prisma.$disconnect();
-  }
+  await cleanupLoadExam({
+    redis,
+    prisma,
+    sessions,
+    keyPrefix,
+    examId,
+    questionId,
+    prefix,
+    teacherId,
+  });
 }
 
 // Điều phối một lần chạy: đọc ngưỡng, chuẩn bị dữ liệu, tăng mốc đến lần đầu
