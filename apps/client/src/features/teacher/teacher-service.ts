@@ -388,10 +388,20 @@ export const teacherService = {
     );
     save(state);
   },
-  async deleteExam(id: string) {
-    if (!mock) return apiFetch(`/api/v1/exams/${id}`, { method: 'DELETE' });
+  async deleteExam(id: string, confirmEnded = false) {
+    if (!mock)
+      return apiFetch(
+        `/api/v1/exams/${id}${confirmEnded ? '?confirmEnded=true' : ''}`,
+        { method: 'DELETE' },
+      );
     const state = db();
+    if (
+      state.exams.find((x) => x.id === id)?.status !==
+      (confirmEnded ? 'ENDED' : 'DRAFT')
+    )
+      throw new Error('Trạng thái kỳ thi đã thay đổi. Hãy tải lại danh sách.');
     state.exams = state.exams.filter((x) => x.id !== id);
+    delete state.selected[id];
     save(state);
   },
   async examQuestions(id: string) {

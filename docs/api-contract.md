@@ -35,9 +35,10 @@ Phần auth do TV2 phác thảo để frontend dựng mock; TV1 có quyền sử
 ## Kỳ thi
 
 - Vòng đời: `POST /exams` tạo DRAFT → `POST /exams/:id/publish` chuyển SCHEDULED (mở phòng chờ) → giáo viên gửi `exam:start` qua WebSocket chuyển RUNNING, server đặt `startTime = now`, `endTime = now + durationSec` → hết giờ hoặc giáo viên kết thúc chuyển ENDED.
-- Sửa/xóa chỉ khi DRAFT. Khi SCHEDULED, RUNNING hoặc ENDED, sửa cấu hình hoặc danh sách câu hỏi trả 409 `EXAM_NOT_EDITABLE`.
+- Xóa bản nháp bằng `DELETE /exams/:examId`. Chỉ chủ sở hữu được xóa kỳ thi ENDED bằng `DELETE /exams/:examId?confirmEnded=true` sau khi xác nhận xóa vĩnh viễn. Sai trạng thái hoặc còn bài IN_PROGRESS cần khôi phục trả 409 `EXAM_NOT_EDITABLE`. Thành công trả 204 và xóa bài làm, điểm, đáp án đã chọn, nhật ký giám sát và liên kết đề trong một transaction. Giữ tài khoản, câu hỏi và lựa chọn gốc. Các đề còn lại tiếp tục quyết định quyền sửa/xóa câu hỏi.
+- Sửa chỉ khi DRAFT. Khi SCHEDULED, RUNNING hoặc ENDED, sửa cấu hình hoặc danh sách câu hỏi trả 409 `EXAM_NOT_EDITABLE`.
 - Khi tạo hoặc sửa kỳ thi, điểm mỗi câu từ 0.01 đến 100 và có tối đa hai chữ số thập phân. Điểm không hợp lệ trả 400 `VALIDATION_FAILED` với `details[].field = questions.<index>.points`.
-- Sửa, xóa và publish kỳ thi khóa dòng `exams` bằng `SELECT … FOR UPDATE` rồi mới kiểm tra DRAFT, nên không thể sửa chen ngang lúc publish.
+- Sửa, xóa và publish kỳ thi khóa dòng `exams` bằng `SELECT … FOR UPDATE` rồi mới kiểm tra trạng thái cho phép, nên không thể sửa chen ngang lúc publish.
 - Tạo và sửa kỳ thi kiểm tra các câu hỏi được chọn bằng `SELECT … FOR SHARE` trong cùng transaction với bước ghi (thứ tự khóa: kỳ thi rồi câu hỏi, giống publish). Câu hỏi bị xóa trước đó trả 400 `VALIDATION_FAILED` với `details[].field = questions.<index>.questionId`; lệnh xóa đến sau phải chờ rồi nhận 409 `QUESTION_IN_USE`. Server sinh `roomCode` ngẫu nhiên theo `RoomCode` và thử lại khi trùng.
 - DRAFT có thể chưa có câu hỏi. Publish chỉ khi DRAFT và có ít nhất một câu hỏi; sai trạng thái trả 409 `EXAM_NOT_EDITABLE`, DRAFT chưa có câu hỏi trả 422 `VALIDATION_FAILED` và giữ nguyên trạng thái DRAFT. Sau khi publish, không được sửa cấu hình hoặc danh sách câu hỏi.
 - `endTime` là mốc chung của cả kỳ thi (thi đồng loạt): thí sinh vào muộn vẫn kết thúc cùng lúc.
