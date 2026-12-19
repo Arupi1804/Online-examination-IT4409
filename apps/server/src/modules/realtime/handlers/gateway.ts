@@ -11,6 +11,7 @@ import {
 import { RealtimeError } from '../errors.js';
 import type { AuthSessions } from '../../auth/session.js';
 import type { Principal } from '../../auth/types.js';
+import { clock as examClock } from '../services/repository.js';
 import { RealtimeService } from '../services/service.js';
 
 type SocketWithPrincipal = Socket & {
@@ -22,6 +23,7 @@ const limits: Record<string, number> = {
   [clientEvents.rejoin]: 20,
   [clientEvents.start]: 10,
   [clientEvents.extend]: 10,
+  [clientEvents.end]: 10,
   [clientEvents.forceSubmit]: 10,
   [clientEvents.heartbeat]: 20,
   [clientEvents.violation]: 30,
@@ -150,6 +152,22 @@ export function createRealtimeGateway(options: GatewayOptions) {
       }
       onScheduleChanged?.(clock.examId);
       return clock;
+    });
+
+    handle(clientEvents.end, async (payload) => {
+      const { exam, submissions } = await service.endExam(payload, principal);
+      const state = examClock(exam);
+      onScheduleChanged?.(exam.id);
+      for (const submission of submissions) emitSubmitted(submission);
+      namespace.to('exam:' + exam.id).emit(serverEvents.examEnded, state);
+      for (const submission of submissions) {
+        try {
+          await emitStudentUpdate(submission.attemptId);
+        } catch (error) {
+          logger.error('Monitor refresh failed after early end', error);
+        }
+      }
+      return state;
     });
 
     // Khôi phục attempt của học sinh sau reconnect

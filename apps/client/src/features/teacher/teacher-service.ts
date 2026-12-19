@@ -373,6 +373,14 @@ export const teacherService = {
     );
     save(state);
   },
+  mockEndExam(id: string) {
+    if (!mock) return;
+    const state = db();
+    state.exams = state.exams.map((x) =>
+      x.id === id ? { ...x, status: 'ENDED' as const, endTime: now() } : x,
+    );
+    save(state);
+  },
   mockExtendExam(id: string, endTime: string) {
     if (!mock) return;
     const state = db();
