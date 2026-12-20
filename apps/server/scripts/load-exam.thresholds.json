@@ -1,0 +1,12 @@
+{
+  "maxErrorRate": 0.01,
+  "minActiveRatio": 1,
+  "minConnectedRatio": 1,
+  "p95Ms": {
+    "socketConnect": 2000,
+    "roomJoin": 2000,
+    "attemptStart": 2000,
+    "answerSave": 2000,
+    "heartbeat": 2000
+  }
+}
