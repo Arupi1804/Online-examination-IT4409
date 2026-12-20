@@ -119,6 +119,7 @@ export const WS = {
   PARTICIPANT_LEFT: 'participant:left',
   EXAM_START: 'exam:start',
   EXAM_STARTED: 'exam:started',
+  EXAM_END: 'exam:end',
   EXAM_EXTEND: 'exam:extend',
   EXAM_EXTENDED: 'exam:extended',
   EXAM_ENDED: 'exam:ended',

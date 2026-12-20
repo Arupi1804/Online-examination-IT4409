@@ -113,6 +113,32 @@ async function fixture() {
       return clock;
     },
     extend: async () => clock,
+    endExam: async (payload: unknown, principal: { role: string }) => {
+      assert.equal(principal.role, 'TEACHER');
+      assert.deepEqual(payload, { examId, forceSubmitRemaining: true });
+      return {
+        exam: {
+          id: examId,
+          status: 'ENDED',
+          start_time: new Date(clock.startTime),
+          end_time: new Date(clock.endTime),
+        },
+        submissions: [
+          {
+            attemptId,
+            examId,
+            userId: '22222222-2222-4222-8222-222222222222',
+            status: 'FORCE_SUBMITTED',
+            submittedAt: clock.endTime,
+          },
+        ],
+      };
+    },
+    studentUpdate: async () => ({
+      examId,
+      attemptId,
+      status: 'FORCE_SUBMITTED',
+    }),
     rejoin: async (_: unknown, principal: { role: string }) => {
       if (principal.role !== 'STUDENT')
         throw new RealtimeError('FORBIDDEN', 'Student required');
@@ -198,6 +224,30 @@ test('handshake rejects missing or inactive session', async () => {
   );
   assert.equal(replacedError.data?.code, 'AUTH_SESSION_REPLACED');
 });
+
+test(
+  'manual end notifies the student, the exam room and the worker',
+  { timeout: 5000 },
+  async () => {
+    const f = await fixture();
+    const teacher = f.connect('teacher');
+    const student = f.connect('student');
+    await Promise.all([connected(teacher), connected(student)]);
+    await student.emitWithAck('room:join', { examId: f.examId });
+    const events: string[] = [];
+    f.gateway.setScheduleListener((id) => events.push(id));
+    student.on('attempt:submitted', (data) => events.push(data.status));
+    const ended = new Promise((resolve) => student.once('exam:ended', resolve));
+    const response = await teacher.emitWithAck('exam:end', {
+      examId: f.examId,
+      forceSubmitRemaining: true,
+    });
+    assert.equal(response.ok, true);
+    assert.equal(response.data.status, 'ENDED');
+    assert.deepEqual(await ended, response.data);
+    assert.deepEqual(events, [f.examId, 'FORCE_SUBMITTED']);
+  },
+);
 
 // Case 2: join phòng, phân quyền start, nhận broadcast, rejoin và hủy phiên giữa kết nối
 test('room join, role check, rejoin and live session revocation', async () => {

@@ -391,7 +391,7 @@ test('real teacher creates and publishes an exam; student completes all question
   }
 });
 
-for (const mode of ['force', 'deadline'] as const) {
+for (const mode of ['force', 'deadline', 'early-end'] as const) {
   test(`real backend ${mode}: server closes the attempt and student opens the confirmed result`, async ({
     page: teacher,
     browser,
@@ -442,10 +442,16 @@ for (const mode of ['force', 'deadline'] as const) {
       );
       await student.getByRole('radio', { name: 'A', exact: true }).check();
       await saveStatus(student);
-      if (mode === 'force') {
+      if (mode !== 'deadline') {
+        await expect(
+          teacher.getByRole('button', { name: 'Buộc nộp', exact: true }),
+        ).toBeEnabled();
         teacher.once('dialog', (dialog) => dialog.accept());
         await teacher
-          .getByRole('button', { name: 'Buộc nộp', exact: true })
+          .getByRole('button', {
+            name: mode === 'force' ? 'Buộc nộp' : 'Kết thúc kỳ thi',
+            exact: true,
+          })
           .click();
       }
       await expect(
@@ -457,8 +463,12 @@ for (const mode of ['force', 'deadline'] as const) {
       expect(
         (await prisma.attempt.findUniqueOrThrow({ where: { id: attemptId } }))
           .status,
-      ).toBe(mode === 'force' ? 'FORCE_SUBMITTED' : 'AUTO_SUBMITTED');
-      if (mode === 'deadline') {
+      ).toBe(mode === 'deadline' ? 'AUTO_SUBMITTED' : 'FORCE_SUBMITTED');
+      if (mode !== 'force') {
+        expect(
+          (await prisma.exam.findUniqueOrThrow({ where: { id: exam.id } }))
+            .status,
+        ).toBe('ENDED');
         await expect(
           student.getByRole('heading', { name: 'Xem lại từng câu' }),
         ).toBeVisible();

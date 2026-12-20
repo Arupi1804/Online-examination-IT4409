@@ -16,6 +16,7 @@ import {
   createAttemptsRouter,
   type AttemptEvents,
 } from '../../src/modules/attempts/controllers/attempts.controller.js';
+import { RealtimeRepository } from '../../src/modules/realtime/services/repository.js';
 import { waitForLockWait } from './lock-wait.js';
 
 // Uses PostgreSQL with database/init/*.sql applied: CI's service, or locally
@@ -363,6 +364,69 @@ describe.skipIf(!process.env.DATABASE_URL)('attempts API', () => {
     const again = await start(examId);
     expect(again.status).toBe(409);
     expect(again.body.error.code).toBe('ATTEMPT_LIMIT_REACHED');
+  });
+
+  it('only the owner can close a running exam and a late starter cannot enter afterwards', async () => {
+    const repo = new RealtimeRepository(prisma);
+    const owner = {
+      userId: ids.teacher,
+      role: 'TEACHER' as const,
+      sid: 'test',
+    };
+    const examId = await newExam({ endInMs: 600000 });
+    for (const principal of [
+      { ...owner, userId: ids.otherTeacher },
+      { ...owner, userId: ids.student, role: 'STUDENT' as const },
+    ])
+      await expect(repo.endExam(examId, principal, true)).rejects.toMatchObject(
+        { code: 'FORBIDDEN' },
+      );
+    for (const status of ['DRAFT', 'SCHEDULED', 'ENDED'])
+      await expect(
+        repo.endExam(await newExam({ status }), owner, false),
+      ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+    await expect(
+      repo.endExam(await newExam({ endInMs: -1000 }), owner, true),
+    ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+    const ended = await repo.endExam(examId, owner, false);
+    expect(ended.submissions).toEqual([]);
+    expect(ended.exam.status).toBe('ENDED');
+    expect(ended.exam.end_time!.getTime()).toBeLessThan(Date.now() + 10000);
+    expect((await start(examId)).status).toBe(422);
+  });
+
+  it('requires confirmation, grades saved answers once and preserves completed attempts', async () => {
+    const repo = new RealtimeRepository(prisma);
+    const owner = {
+      userId: ids.teacher,
+      role: 'TEACHER' as const,
+      sid: 'test',
+    };
+    const examId = await newExam({ maxAttempts: 2 });
+    const first = (await start(examId)).body.data.attemptId;
+    await request(student)
+      .post('/api/v1/attempts/' + first + '/submit')
+      .expect(200);
+    const second = (await start(examId)).body.data.attemptId;
+    await save(second, q.single.id, [q.single.options[0]!]).expect(200);
+    await expect(repo.endExam(examId, owner, false)).rejects.toMatchObject({
+      code: 'ACTIVE_ATTEMPTS',
+    });
+    expect((await repo.exam(examId)).status).toBe('RUNNING');
+    const outcomes = await Promise.allSettled([
+      repo.endExam(examId, owner, true),
+      repo.endExam(examId, owner, true),
+    ]);
+    expect(outcomes.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    expect(outcomes.find((x) => x.status === 'fulfilled')).toMatchObject({
+      value: {
+        submissions: [{ attemptId: second, status: 'FORCE_SUBMITTED' }],
+      },
+    });
+    const attempts = await prisma.attempt.findMany({ where: { examId } });
+    expect(attempts.find((a) => a.id === first)?.status).toBe('SUBMITTED');
+    expect(attempts.find((a) => a.id === second)?.score?.toNumber()).toBe(1);
+    expect(attempts.some((a) => a.status === 'IN_PROGRESS')).toBe(false);
   });
 
   it('allows a late student to start while the exam deadline is still open', async () => {
