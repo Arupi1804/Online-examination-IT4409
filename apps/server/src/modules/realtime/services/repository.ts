@@ -464,29 +464,73 @@ export class RealtimeRepository {
       if (!(await lockExpiredExam(tx, examId))) return null;
       const row = await tx.exam.findUnique({ where: { id: examId } });
       if (!row || !['RUNNING', 'ENDED'].includes(row.status)) return null;
-      // Khóa toàn bộ bài chưa nộp trước khi chấm để không trùng với force submit
-      await lockOpenAttempts(tx, examId);
-      const attempts = await tx.attempt.findMany({
-        where: { examId, status: 'IN_PROGRESS' },
-      });
-      const submissions: Submitted[] = [];
-      for (const attempt of attempts) {
-        const submitted = await this.submitLocked(
-          tx,
-          toAttempt(attempt),
-          'AUTO_SUBMITTED',
-        );
-        if (submitted) submissions.push(submitted);
-      }
-      // Kỳ thi ENDED vẫn có thể còn bài cần khôi phục sau sự cố
-      const ended = row.status === 'RUNNING';
-      const exam = ended
-        ? await tx.exam.update({
-            where: { id: examId },
-            data: { status: 'ENDED' },
-          })
-        : row;
-      return { exam: toExam(exam), submissions, ended };
+      return this.finishLocked(tx, row);
     });
+  }
+
+  async endExam(
+    examId: string,
+    principal: Principal,
+    forceSubmitRemaining: boolean,
+  ) {
+    if (principal.role !== 'TEACHER')
+      throw new RealtimeError('FORBIDDEN', 'Teacher does not own exam');
+    // READ COMMITTED sees attempts created by starters that held FOR SHARE
+    // while this transaction was waiting for the exclusive exam lock.
+    return this.prisma.$transaction(
+      async (tx) => {
+        if (!(await lockExam(tx, examId, principal.userId)))
+          throw new RealtimeError('FORBIDDEN', 'Teacher does not own exam');
+        const row = await tx.exam.findUniqueOrThrow({ where: { id: examId } });
+        const now = await databaseNow(tx);
+        if (row.status !== 'RUNNING' || !row.endTime || row.endTime <= now)
+          throw new RealtimeError(
+            'INVALID_STATE',
+            'Exam is not running or has expired',
+          );
+        return this.finishLocked(tx, row, { now, forceSubmitRemaining });
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+        maxWait: 30000,
+        timeout: 120000,
+      },
+    );
+  }
+
+  private async finishLocked(
+    tx: Prisma.TransactionClient,
+    row: PrismaExam,
+    manual?: { now: Date; forceSubmitRemaining: boolean },
+  ) {
+    const examId = row.id;
+    // Khóa toàn bộ bài chưa nộp trước khi chấm để không trùng với force submit
+    await lockOpenAttempts(tx, examId);
+    const attempts = await tx.attempt.findMany({
+      where: { examId, status: 'IN_PROGRESS' },
+    });
+    if (manual && attempts.length && !manual.forceSubmitRemaining)
+      throw new RealtimeError(
+        'ACTIVE_ATTEMPTS',
+        'Confirm submitting remaining attempts',
+      );
+    const submissions: Submitted[] = [];
+    for (const attempt of attempts) {
+      const submitted = await this.submitLocked(
+        tx,
+        toAttempt(attempt),
+        manual ? 'FORCE_SUBMITTED' : 'AUTO_SUBMITTED',
+      );
+      if (submitted) submissions.push(submitted);
+    }
+    // Kỳ thi ENDED vẫn có thể còn bài cần khôi phục sau sự cố
+    const ended = row.status === 'RUNNING';
+    const exam = ended
+      ? await tx.exam.update({
+          where: { id: examId },
+          data: { status: 'ENDED', ...(manual && { endTime: manual.now }) },
+        })
+      : row;
+    return { exam: toExam(exam), submissions, ended };
   }
 }

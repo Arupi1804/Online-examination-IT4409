@@ -369,7 +369,7 @@ test('teacher data is reloaded and kept private when switching accounts in one t
   await switchTo(first);
 });
 
-for (const ending of ['live event', 'reconnect'] as const) {
+for (const ending of ['live event', 'reconnect', 'teacher'] as const) {
   test(`teacher can still see the final roster after exam ends via ${ending}`, async ({
     page,
   }) => {
@@ -403,11 +403,23 @@ for (const ending of ['live event', 'reconnect'] as const) {
       endTime: exam.endTime,
       serverTime: new Date().toISOString(),
     });
+    const finalStatus =
+      ending === 'teacher' ? 'FORCE_SUBMITTED' : 'AUTO_SUBMITTED';
     const studentUpdate = () => ({
       ...student,
-      status: status === 'ENDED' ? 'AUTO_SUBMITTED' : 'IN_PROGRESS',
+      status: status === 'ENDED' ? finalStatus : 'IN_PROGRESS',
     });
     room.on('connection', (socket) => {
+      socket.on('exam:end', (payload, ack) => {
+        expect(payload).toEqual({
+          examId: exam.id,
+          forceSubmitRemaining: true,
+        });
+        status = 'ENDED';
+        room.emit('exam:ended', clock());
+        room.emit('monitor:student_update', studentUpdate());
+        ack({ ok: true, data: clock() });
+      });
       socket.on('room:join', (payload, ack) => {
         expect(payload).toEqual({ examId: exam.id });
         joins++;
@@ -448,30 +460,36 @@ for (const ending of ['live event', 'reconnect'] as const) {
       await expect(row.getByText('IN_PROGRESS', { exact: true })).toBeVisible();
       await expect(row.getByRole('button', { name: 'Buộc nộp' })).toBeEnabled();
 
-      status = 'ENDED';
-      if (ending === 'live event') {
-        room.emit('monitor:student_update', studentUpdate());
-        room.emit('exam:ended', clock());
+      if (ending === 'teacher') {
+        const button = page.getByRole('button', { name: 'Kết thúc kỳ thi' });
+        page.once('dialog', (dialog) => dialog.dismiss());
+        await button.click();
+        await expect(button).toBeEnabled();
+        page.once('dialog', (dialog) => dialog.accept());
+        await button.click();
+        await expect(button).toHaveCount(0);
       } else {
-        for (const socket of room.sockets.values()) socket.conn.close();
+        status = 'ENDED';
+        if (ending === 'live event') {
+          room.emit('monitor:student_update', studentUpdate());
+          room.emit('exam:ended', clock());
+        } else {
+          for (const socket of room.sockets.values()) socket.conn.close();
+        }
       }
       await expect(
         page.getByRole('heading', { name: 'Final exam report' }),
       ).toBeVisible();
-      await expect(
-        row.getByText('AUTO_SUBMITTED', { exact: true }),
-      ).toBeVisible();
+      await expect(row.getByText(finalStatus, { exact: true })).toBeVisible();
       await expect(row.getByText('2 câu đã trả lời')).toBeVisible();
       await expect(
         row.getByRole('button', { name: 'Buộc nộp' }),
       ).toBeDisabled();
       await expect(page.getByText('00:00:00', { exact: true })).toBeVisible();
-      expect(joins).toBe(ending === 'live event' ? 1 : 2);
+      expect(joins).toBe(ending === 'reconnect' ? 2 : 1);
 
       await page.reload();
-      await expect(
-        row.getByText('AUTO_SUBMITTED', { exact: true }),
-      ).toBeVisible();
+      await expect(row.getByText(finalStatus, { exact: true })).toBeVisible();
     } finally {
       await new Promise<void>((resolve) => io.close(() => resolve()));
     }

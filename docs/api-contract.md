@@ -34,7 +34,7 @@ Phần auth do TV2 phác thảo để frontend dựng mock; TV1 có quyền sử
 
 ## Kỳ thi
 
-- Vòng đời: `POST /exams` tạo DRAFT → `POST /exams/:id/publish` chuyển SCHEDULED (mở phòng chờ) → giáo viên gửi `exam:start` qua WebSocket chuyển RUNNING, server đặt `startTime = now`, `endTime = now + durationSec` → hết giờ hoặc giáo viên kết thúc chuyển ENDED.
+- Vòng đời: `POST /exams` tạo DRAFT → `POST /exams/:id/publish` chuyển SCHEDULED (mở phòng chờ) → giáo viên gửi `exam:start` qua WebSocket chuyển RUNNING, server đặt `startTime = now`, `endTime = now + durationSec` → hết giờ hoặc giáo viên xác nhận kết thúc sớm qua `exam:end` chuyển ENDED. Kỳ thi tiếp tục chạy nếu mọi bài đã mở đều được nộp trước hạn. Kết thúc sớm cập nhật `endTime` theo giờ database, chặn vào muộn và thi lại, giữ nguyên điểm các bài đã nộp.
 - Xóa bản nháp bằng `DELETE /exams/:examId`. Chỉ chủ sở hữu được xóa kỳ thi ENDED bằng `DELETE /exams/:examId?confirmEnded=true` sau khi xác nhận xóa vĩnh viễn. Sai trạng thái hoặc còn bài IN_PROGRESS cần khôi phục trả 409 `EXAM_NOT_EDITABLE`. Thành công trả 204 và xóa bài làm, điểm, đáp án đã chọn, nhật ký giám sát và liên kết đề trong một transaction. Giữ tài khoản, câu hỏi và lựa chọn gốc. Các đề còn lại tiếp tục quyết định quyền sửa/xóa câu hỏi.
 - Sửa chỉ khi DRAFT. Khi SCHEDULED, RUNNING hoặc ENDED, sửa cấu hình hoặc danh sách câu hỏi trả 409 `EXAM_NOT_EDITABLE`.
 - Khi tạo hoặc sửa kỳ thi, điểm mỗi câu từ 0.01 đến 100 và có tối đa hai chữ số thập phân. Điểm không hợp lệ trả 400 `VALIDATION_FAILED` với `details[].field = questions.<index>.points`.

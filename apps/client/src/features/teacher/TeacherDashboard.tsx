@@ -372,6 +372,7 @@ export default function TeacherDashboard() {
   const [editExam, setEditExam] = useState<
     (Exam & { selected: { questionId: string; points: number }[] }) | undefined
   >();
+  const [ending, setEnding] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Exam | null>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const [notice, setNotice] = useState('');
@@ -459,6 +460,45 @@ export default function TeacherDashboard() {
     const timer = setInterval(() => setTick(performance.now()), 1000);
     return () => clearInterval(timer);
   }, [ended]);
+  const activeCount = monitor.students.filter(
+    (s) => s.status === 'IN_PROGRESS',
+  ).length;
+  async function endExam(exam: Exam) {
+    const warning = activeCount
+      ? 'Còn ' +
+        activeCount +
+        ' lượt đang làm. Tất cả bài đang làm sẽ bị buộc nộp và chỉ các đáp án đã lưu được chấm điểm.'
+      : 'Hiện không còn lượt thi đang làm.';
+    if (
+      !confirm(
+        'Kết thúc sớm kỳ thi “' +
+          exam.title +
+          '”?\n\n' +
+          warning +
+          '\nThí sinh không thể vào thi hoặc thi lại và có thể xem đáp án. Không thể hoàn tác.',
+      )
+    )
+      return;
+    setEnding(true);
+    setNotice('');
+    try {
+      await monitor.end(exam.id, activeCount > 0);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      setNotice(
+        code === 'ACTIVE_ATTEMPTS'
+          ? 'Có thí sinh vừa vào thi. Hãy kiểm tra danh sách và xác nhận lại.'
+          : code === 'INVALID_STATE'
+            ? 'Kỳ thi đã hết giờ hoặc không còn diễn ra.'
+            : code === 'FORBIDDEN'
+              ? 'Bạn không có quyền kết thúc kỳ thi này.'
+              : 'Chưa xác nhận được kết quả. Hãy tải lại phòng thi để kiểm tra.',
+      );
+      await qc.invalidateQueries({ queryKey: examsKey });
+    } finally {
+      setEnding(false);
+    }
+  }
   const remaining = ended
     ? 0
     : serverRemainingMs(
@@ -974,7 +1014,7 @@ export default function TeacherDashboard() {
                   )}
                 </p>
               </div>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-3">
                 <div className="text-right">
                   <small className="block text-xs text-slate-500">
                     Thời gian còn lại
@@ -999,21 +1039,39 @@ export default function TeacherDashboard() {
                   </Button>
                 )}
                 {!ended && selectedExam.status === 'RUNNING' && (
-                  <Button
-                    variant="outline"
-                    disabled={!monitor.synced}
-                    onClick={() =>
-                      monitor
-                        .extend(selectedExam.id, 300)
-                        .then(() => setNotice('Đã gia hạn thêm 5 phút.'))
-                        .catch((e) => setNotice(e.message))
-                    }
-                  >
-                    Gia hạn 5 phút
-                  </Button>
+                  <>
+                    <Button
+                      variant="outline"
+                      disabled={!monitor.synced || ending}
+                      onClick={() =>
+                        monitor
+                          .extend(selectedExam.id, 300)
+                          .then(() => setNotice('Đã gia hạn thêm 5 phút.'))
+                          .catch((e) => setNotice(e.message))
+                      }
+                    >
+                      Gia hạn 5 phút
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      disabled={!monitor.synced || ending || remaining <= 0}
+                      onClick={() => void endExam(selectedExam)}
+                    >
+                      {ending ? 'Đang kết thúc…' : 'Kết thúc kỳ thi'}
+                    </Button>
+                  </>
                 )}
               </div>
             </div>
+            {!ended &&
+              monitor.synced &&
+              selectedExam.status === 'RUNNING' &&
+              activeCount === 0 && (
+                <p className="mb-4 text-sm text-slate-600">
+                  Không còn thí sinh đang làm bài. Bạn có thể kết thúc kỳ thi
+                  sớm hoặc chờ thí sinh vào muộn hay thi lại.
+                </p>
+              )}
             {(monitor.error || notice) && (
               <div
                 role="alert"
@@ -1120,6 +1178,7 @@ export default function TeacherDashboard() {
                               disabled={
                                 ended ||
                                 !monitor.synced ||
+                                ending ||
                                 s.status !== 'IN_PROGRESS'
                               }
                               onClick={() => {

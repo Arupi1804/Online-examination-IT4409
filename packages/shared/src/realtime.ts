@@ -4,6 +4,7 @@
 export const clientEvents = {
   join: 'room:join', // client xin tham gia phòng thi bằng examId hoặc roomCode
   start: 'exam:start', // giáo viên yêu cầu bắt đầu kỳ thi
+  end: 'exam:end',
   extend: 'exam:extend', // giáo viên yêu cầu gia hạn đồng hồ
   rejoin: 'attempt:rejoin', // học sinh khôi phục bài làm sau mất kết nối
   forceSubmit: 'attempt:force_submit', // giáo viên buộc nộp bài
@@ -44,6 +45,7 @@ export type RealtimeErrorCode =
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'INVALID_PAYLOAD'
+  | 'ACTIVE_ATTEMPTS'
   | 'INVALID_STATE'
   | 'RATE_LIMITED'
   | 'SERVICE_UNAVAILABLE'

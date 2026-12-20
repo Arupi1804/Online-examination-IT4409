@@ -234,7 +234,7 @@ export function useExamMonitor(exam: Exam | null) {
         return;
       }
       socket
-        .timeout(8000)
+        .timeout(event === 'exam:end' ? 155000 : 8000)
         .emit(event, payload, (err: Error | null, response: unknown) => {
           if (err) {
             reject(new Error('Máy chủ không phản hồi'));
@@ -289,6 +289,22 @@ export function useExamMonitor(exam: Exam | null) {
         return Promise.resolve();
       }
       return action('exam:extend', { examId, additionalSec });
+    },
+    end: async (examId: string, forceSubmitRemaining: boolean) => {
+      if (teacherService.isMock) {
+        teacherService.mockEndExam(examId);
+        for (const student of Object.values(current.students)) {
+          if (student.status === 'IN_PROGRESS')
+            dispatch({
+              type: 'student',
+              roomId: examId,
+              value: { ...student, status: 'FORCE_SUBMITTED' },
+            });
+        }
+      } else {
+        await action('exam:end', { examId, forceSubmitRemaining });
+      }
+      dispatch({ type: 'ended', roomId: examId });
     },
     forceSubmit: (attemptId: string) => {
       if (teacherService.isMock) {

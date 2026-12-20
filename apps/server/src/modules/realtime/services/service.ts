@@ -183,25 +183,48 @@ export class RealtimeService {
     };
   }
 
+  async endExam(payload: unknown, principal: Principal) {
+    const data = objectPayload(payload);
+    const id = assertUuid(data.examId, 'examId');
+    if (typeof data.forceSubmitRemaining !== 'boolean')
+      throw new RealtimeError(
+        'INVALID_PAYLOAD',
+        'forceSubmitRemaining must be boolean',
+      );
+    const result = await this.db.endExam(
+      id,
+      principal,
+      data.forceSubmitRemaining,
+    );
+    await this.cleanupFinished(result);
+    return result;
+  }
+
   // Xử lý kỳ thi đã quá hạn, dọn presence của các attempt vừa auto-submit
   async finishExpired(
     examId: string,
   ): Promise<{ exam: Exam; submissions: Submitted[]; ended: boolean } | null> {
     const result = await this.db.finishExpired(examId);
-    if (result) {
-      await this.cacheAfterCommit(result.exam);
-      for (const submission of result.submissions) {
-        try {
-          await this.cache.removePresence(examId, submission.attemptId);
-        } catch (error) {
-          this.logger.error('Presence cleanup failed', {
-            examId,
-            attemptId: submission.attemptId,
-            error,
-          });
-        }
+    if (result) await this.cleanupFinished(result);
+    return result;
+  }
+
+  private async cleanupFinished(result: {
+    exam: Exam;
+    submissions: Submitted[];
+  }) {
+    const examId = result.exam.id;
+    await this.cacheAfterCommit(result.exam);
+    for (const submission of result.submissions) {
+      try {
+        await this.cache.removePresence(examId, submission.attemptId);
+      } catch (error) {
+        this.logger.error('Presence cleanup failed', {
+          examId,
+          attemptId: submission.attemptId,
+          error,
+        });
       }
     }
-    return result;
   }
 }
