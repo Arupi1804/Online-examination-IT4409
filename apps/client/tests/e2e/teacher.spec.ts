@@ -93,6 +93,47 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test('deleting an ended exam requires confirmation and refreshes the list', async ({
+  page,
+}) => {
+  const exam = {
+    ...draftExam,
+    status: 'ENDED',
+    endTime: new Date().toISOString(),
+  };
+  let deleted = false;
+  await page.route(
+    (url) => url.pathname.startsWith('/api/v1/exams'),
+    async (route) => {
+      const req = route.request();
+      if (req.method() === 'DELETE') {
+        const url = new URL(req.url());
+        expect(url.pathname).toBe('/api/v1/exams/' + exam.id);
+        expect(url.searchParams.get('confirmEnded')).toBe('true');
+        deleted = true;
+        await route.fulfill({ status: 204 });
+      } else
+        await route.fulfill({
+          json: { data: deleted ? [] : [exam], meta: {} },
+        });
+    },
+  );
+  await page.goto('/teacher/exams');
+  const remove = page.getByRole('button', { name: 'Xóa kỳ thi' });
+  await remove.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(exam.title);
+  await expect(dialog).toContainText('Không thể khôi phục');
+  await dialog.getByRole('button', { name: 'Hủy' }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(deleted).toBe(false);
+  await remove.click();
+  await dialog.getByRole('button', { name: 'Xóa vĩnh viễn' }).click();
+  await expect(page.getByText('Đã xóa kỳ thi.')).toBeVisible();
+  await expect(remove).toHaveCount(0);
+  expect(deleted).toBe(true);
+});
+
 test('save question submits the form and sends the create request', async ({
   page,
 }) => {

@@ -80,7 +80,12 @@ export function createExamsRouter(
     '/:examId',
     roles.teacher,
     handle(async (req, res) => {
-      await deleteExam(prisma, userId(req), examId(req));
+      await deleteExam(
+        prisma,
+        userId(req),
+        examId(req),
+        req.query.confirmEnded === 'true',
+      );
       res.status(204).end();
     }),
   );

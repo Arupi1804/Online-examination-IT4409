@@ -472,7 +472,17 @@ paths:
       tags: [exams]
       operationId: deleteExam
       summary: Xóa kỳ thi
-      description: 'Role: TEACHER (chủ sở hữu). Chỉ khi DRAFT.'
+      description: >-
+        Role: TEACHER (chủ sở hữu). Mặc định chỉ xóa DRAFT. Với ENDED, yêu cầu
+        confirmEnded=true và không còn bài IN_PROGRESS. Xóa vĩnh viễn bài làm,
+        điểm, lựa chọn đã nộp, nhật ký và liên kết đề. Giữ ngân hàng câu hỏi.
+      parameters:
+        - in: query
+          name: confirmEnded
+          description: Xác nhận xóa vĩnh viễn kỳ thi ENDED thay vì bản nháp.
+          schema:
+            type: boolean
+            default: false
       responses:
         '204':
           description: Đã xóa

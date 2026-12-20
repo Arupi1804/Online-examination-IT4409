@@ -1,3 +1,7 @@
+import {
+  getQuestion,
+  deleteQuestion,
+} from '../../src/modules/questions/services/question.service.js';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { config } from 'dotenv';
@@ -120,6 +124,12 @@ describe.skipIf(!process.env.DATABASE_URL)('exams API', () => {
 
   afterAll(async () => {
     const ownerId = { in: [ids.teacher, ids.other] };
+    await prisma.proctorLog.deleteMany({
+      where: { attempt: { exam: { ownerId } } },
+    });
+    await prisma.answer.deleteMany({
+      where: { attempt: { exam: { ownerId } } },
+    });
     await prisma.attempt.deleteMany({ where: { exam: { ownerId } } });
     await prisma.exam.deleteMany({ where: { ownerId } });
     await prisma.question.deleteMany({ where: { ownerId } });
@@ -248,7 +258,80 @@ describe.skipIf(!process.env.DATABASE_URL)('exams API', () => {
     ).toBe(404);
   });
 
-  it('edits and deletes only drafts', async () => {
+  it('requires the owner and explicit confirmation before removing only the ended exam and its history', async () => {
+    const questionId = await newQuestion(ids.teacher, 'End of term');
+    const sharedId = await newQuestion(ids.teacher, 'Shared');
+    const exam = await newExam([
+      { questionId, points: 1 },
+      { questionId: sharedId, points: 1 },
+    ]);
+    const other = await newExam([{ questionId: sharedId, points: 1 }]);
+    const url = '/api/v1/exams/' + exam.id;
+    const confirmed = url + '?confirmEnded=true';
+    await request(teacher).delete(confirmed).expect(409);
+    for (const status of ['SCHEDULED', 'RUNNING']) {
+      await prisma.exam.update({ where: { id: exam.id }, data: { status } });
+      await request(teacher).delete(confirmed).expect(409);
+    }
+    await prisma.exam.updateMany({
+      where: { id: { in: [exam.id, other.id] } },
+      data: { status: 'ENDED' },
+    });
+    const attempt = await prisma.attempt.create({
+      data: { examId: exam.id, userId: ids.student },
+    });
+    const attemptId = attempt.id;
+    await request(teacher).delete(confirmed).expect(409);
+    await prisma.attempt.update({
+      where: { id: attemptId },
+      data: {
+        status: 'SUBMITTED',
+        submittedAt: new Date(),
+        score: 1,
+        maxScore: 2,
+      },
+    });
+    const option = await prisma.option.findFirstOrThrow({
+      where: { questionId },
+    });
+    await prisma.answer.create({
+      data: { attemptId, examId: exam.id, questionId },
+    });
+    await prisma.answerSelectedOption.create({
+      data: { attemptId, questionId, optionId: option.id },
+    });
+    await prisma.proctorLog.create({ data: { attemptId, type: 'TAB_BLUR' } });
+    await request(student).delete(confirmed).expect(403);
+    await request(appAs({ id: ids.other, role: 'TEACHER' }))
+      .delete(confirmed)
+      .expect(404);
+    await request(teacher).delete(url).expect(409);
+    expect((await getQuestion(prisma, ids.teacher, questionId)).inUse).toBe(
+      true,
+    );
+    await request(teacher).delete(confirmed).expect(204);
+    await request(teacher).delete(confirmed).expect(404);
+    expect(await prisma.attempt.count({ where: { examId: exam.id } })).toBe(0);
+    expect(await prisma.answer.count({ where: { attemptId } })).toBe(0);
+    expect(
+      await prisma.answerSelectedOption.count({ where: { attemptId } }),
+    ).toBe(0);
+    expect(await prisma.proctorLog.count({ where: { attemptId } })).toBe(0);
+    expect(
+      await prisma.examQuestion.count({ where: { examId: exam.id } }),
+    ).toBe(0);
+    expect(await prisma.option.count({ where: { questionId } })).toBe(2);
+    expect((await getQuestion(prisma, ids.teacher, questionId)).inUse).toBe(
+      false,
+    );
+    expect((await getQuestion(prisma, ids.teacher, sharedId)).inUse).toBe(true);
+    await deleteQuestion(prisma, ids.teacher, questionId);
+    await expect(
+      deleteQuestion(prisma, ids.teacher, sharedId),
+    ).rejects.toMatchObject({ code: 'QUESTION_IN_USE' });
+  });
+
+  it('edits and deletes drafts', async () => {
     const exam = await newExam();
     const edited = await request(teacher)
       .put(`/api/v1/exams/${exam.id}`)

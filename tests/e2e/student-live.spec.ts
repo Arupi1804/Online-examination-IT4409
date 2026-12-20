@@ -477,6 +477,43 @@ for (const mode of ['force', 'deadline', 'early-end'] as const) {
           student.getByText('Đáp án A đúng.', { exact: true }),
         ).toBeVisible();
       }
+      if (mode === 'early-end') {
+        await teacher
+          .getByRole('link', { name: 'Kỳ thi', exact: true })
+          .click();
+        const examHeading = teacher.getByRole('heading', {
+          name: exam.title,
+          exact: true,
+        });
+        await examHeading
+          .locator('xpath=../../..')
+          .getByRole('button', { name: 'Xóa kỳ thi', exact: true })
+          .click();
+        const confirmation = teacher.getByRole('dialog', {
+          name: 'Xóa vĩnh viễn kỳ thi?',
+        });
+        const deletion = teacher.waitForResponse(
+          (response) =>
+            response.request().method() === 'DELETE' &&
+            response
+              .url()
+              .endsWith(`/api/v1/exams/${exam.id}?confirmEnded=true`),
+        );
+        await confirmation
+          .getByRole('button', { name: 'Xóa vĩnh viễn', exact: true })
+          .click();
+        expect((await deletion).status()).toBe(204);
+        await expect(examHeading).toHaveCount(0);
+        expect(
+          await prisma.exam.findUnique({ where: { id: exam.id } }),
+        ).toBeNull();
+        expect(
+          await prisma.attempt.findUnique({ where: { id: attemptId } }),
+        ).toBeNull();
+        expect(
+          await prisma.question.findUnique({ where: { id: question.id } }),
+        ).not.toBeNull();
+      }
     } finally {
       await Promise.allSettled([
         context.request.post('/api/v1/auth/logout', {

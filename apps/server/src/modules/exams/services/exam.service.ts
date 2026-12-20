@@ -120,7 +120,7 @@ async function lockOwnQuestions(
 }
 
 /** Locks the exam row so edit, delete and publish run one at a time. */
-async function lockDraft(
+async function lockOwnedExam(
   tx: Prisma.TransactionClient,
   ownerId: string,
   id: string,
@@ -130,7 +130,15 @@ async function lockDraft(
     WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid
     FOR UPDATE`;
   if (!exam) throw notFound();
-  if (exam.status !== 'DRAFT') throw notEditable();
+  return exam.status;
+}
+
+async function lockDraft(
+  tx: Prisma.TransactionClient,
+  ownerId: string,
+  id: string,
+) {
+  if ((await lockOwnedExam(tx, ownerId, id)) !== 'DRAFT') throw notEditable();
 }
 
 export async function listExams(
@@ -226,9 +234,34 @@ export async function deleteExam(
   prisma: PrismaClient,
   ownerId: string,
   id: string,
+  confirmEnded = false,
 ) {
   await prisma.$transaction(async (tx) => {
-    await lockDraft(tx, ownerId, id);
+    const status = await lockOwnedExam(tx, ownerId, id);
+    if (status !== (confirmEnded ? 'ENDED' : 'DRAFT'))
+      throw new HttpError(
+        409,
+        ERROR_CODES.EXAM_NOT_EDITABLE,
+        'Exam status does not match deletion confirmation',
+      );
+    if (status === 'ENDED') {
+      // An interrupted deadline job may still need to recover these attempts.
+      if (
+        await tx.attempt.findFirst({
+          where: { examId: id, status: 'IN_PROGRESS' },
+          select: { id: true },
+        })
+      )
+        throw new HttpError(
+          409,
+          ERROR_CODES.EXAM_NOT_EDITABLE,
+          'Exam still has open attempts',
+        );
+      await tx.proctorLog.deleteMany({ where: { attempt: { examId: id } } });
+      // FK cascades remove selected options with answers and links with exams.
+      await tx.answer.deleteMany({ where: { examId: id } });
+      await tx.attempt.deleteMany({ where: { examId: id } });
+    }
     await tx.exam.delete({ where: { id } });
   });
 }

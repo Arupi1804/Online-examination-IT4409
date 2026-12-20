@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Link,
@@ -373,6 +373,8 @@ export default function TeacherDashboard() {
     (Exam & { selected: { questionId: string; points: number }[] }) | undefined
   >();
   const [ending, setEnding] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Exam | null>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
   const [notice, setNotice] = useState('');
   const [selectedExamId, setSelectedExamId] = useState(
     () => new URLSearchParams(location.search).get('exam') || '',
@@ -397,7 +399,12 @@ export default function TeacherDashboard() {
     enabled: path.includes('/results') && !!selectedExam,
   });
   const mutation = useMutation({
-    mutationFn: async (v: { kind: string; id?: string; data?: unknown }) => {
+    mutationFn: async (v: {
+      kind: string;
+      id?: string;
+      data?: unknown;
+      confirmEnded?: boolean;
+    }) => {
       if (v.kind === 'question')
         return teacherService.saveQuestion(v.data as QuestionInput, v.id);
       if (v.kind === 'delete-question')
@@ -405,16 +412,35 @@ export default function TeacherDashboard() {
       if (v.kind === 'exam')
         return teacherService.saveExam(v.data as ExamInput, v.id);
       if (v.kind === 'publish') return teacherService.publish(v.id!);
-      if (v.kind === 'delete-exam') return teacherService.deleteExam(v.id!);
+      if (v.kind === 'delete-exam')
+        return teacherService.deleteExam(v.id!, v.confirmEnded);
     },
-    onSuccess: async () => {
+    onSuccess: async (_, v) => {
+      if (v.kind === 'delete-exam') {
+        if (selectedExamId === v.id) setSelectedExamId('');
+        for (const key of ['results', 'stats'])
+          qc.removeQueries({ queryKey: [...teacherKey, key, v.id] });
+      }
       await qc.invalidateQueries({ queryKey: teacherKey });
       setModal(null);
       setEditQ(undefined);
-      setNotice('Đã lưu thay đổi.');
+      setNotice(
+        v.kind === 'delete-exam' ? 'Đã xóa kỳ thi.' : 'Đã lưu thay đổi.',
+      );
       setTimeout(() => setNotice(''), 3000);
     },
-    onError: (error) => setNotice(getTeacherError(error)),
+    onError: (error, v) => {
+      if (
+        v.kind === 'delete-exam' &&
+        error instanceof ApiError &&
+        error.code === 'EXAM_NOT_EDITABLE'
+      ) {
+        setNotice(
+          'Không thể xóa. Trạng thái kỳ thi đã thay đổi hoặc còn bài chưa được xử lý.',
+        );
+        void qc.invalidateQueries({ queryKey: examsKey });
+      } else setNotice(getTeacherError(error));
+    },
   });
   const filteredQuestions = useMemo(
     () =>
@@ -686,11 +712,68 @@ export default function TeacherDashboard() {
         {notice && (
           <p
             role="status"
-            className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800"
+            className={
+              mutation.isError
+                ? 'mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800'
+                : 'mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800'
+            }
           >
             {notice}
           </p>
         )}
+        <dialog
+          ref={deleteDialog}
+          aria-labelledby="delete-exam-heading"
+          onClose={() => setDeleteTarget(null)}
+          className="m-auto w-full max-w-md rounded-2xl p-6 shadow-xl backdrop:bg-slate-950/50"
+        >
+          <h2 id="delete-exam-heading" className="text-lg font-semibold">
+            Xóa vĩnh viễn kỳ thi?
+          </h2>
+          <p className="mt-3 break-words font-medium">
+            {deleteTarget?.title} · {deleteTarget?.roomCode}
+          </p>
+          <p className="mt-3 text-sm text-slate-700">
+            Toàn bộ bài làm, câu trả lời, điểm và nhật ký giám sát của kỳ thi sẽ
+            bị xóa. Không thể khôi phục. Câu hỏi và đáp án gốc vẫn còn trong
+            ngân hàng.
+          </p>
+          <Button
+            variant="outline"
+            className="mt-4"
+            onClick={() => {
+              if (!deleteTarget) return;
+              deleteDialog.current?.close();
+              setSelectedExamId(deleteTarget.id);
+              navigate('/teacher/results?exam=' + deleteTarget.id);
+            }}
+          >
+            Xem và xuất kết quả trước khi xóa
+          </Button>
+          <div className="mt-6 flex flex-wrap justify-end gap-3">
+            <Button
+              variant="outline"
+              onClick={() => deleteDialog.current?.close()}
+            >
+              Hủy
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={mutation.isPending || !deleteTarget}
+              onClick={() => {
+                if (!deleteTarget) return;
+                deleteDialog.current?.close();
+                mutation.mutate({
+                  kind: 'delete-exam',
+                  id: deleteTarget.id,
+                  confirmEnded: true,
+                });
+              }}
+            >
+              Xóa vĩnh viễn
+            </Button>
+          </div>
+        </dialog>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {(['ALL', 'DRAFT', 'SCHEDULED', 'RUNNING'] as const).map((s, i) => (
             <Metric
@@ -824,8 +907,22 @@ export default function TeacherDashboard() {
                       Kết quả
                     </Button>
                   )}
+                  {exam.status === 'ENDED' && (
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={mutation.isPending}
+                      onClick={() => {
+                        setDeleteTarget(exam);
+                        deleteDialog.current?.showModal();
+                      }}
+                    >
+                      Xóa kỳ thi
+                    </Button>
+                  )}
                   {exam.status === 'DRAFT' && (
                     <button
+                      disabled={mutation.isPending}
                       onClick={() => {
                         if (confirm('Xóa bản nháp này?'))
                           mutation.mutate({ kind: 'delete-exam', id: exam.id });
