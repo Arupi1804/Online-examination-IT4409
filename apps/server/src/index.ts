@@ -4,6 +4,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
+import { resolve } from 'node:path';
 import { config } from 'dotenv';
 import { Router, type NextFunction } from 'express';
 import { PrismaClient } from '@prisma/client';
@@ -29,7 +30,12 @@ config({ path: findWorkspaceEnv(import.meta.url) ?? '.env' });
 const env = z
   .object({
     SERVER_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-    CLIENT_ORIGIN: z.string().url().default('http://localhost:5173'),
+    CLIENT_ORIGIN: z
+      .string()
+      .url()
+      .default('http://localhost:5173')
+      .transform((url) => new URL(url).origin),
+    SERVE_CLIENT: z.enum(['true', 'false']).default('false'),
     SESSION_SECRET: z.string().min(32),
     APP_ENV: z.enum(['dev', 'staging', 'prod']).default('dev'),
     COOKIE_SECURE: z.enum(['true', 'false']).default('false'),
@@ -37,7 +43,11 @@ const env = z
     DATABASE_URL: z.string().url(),
     REDIS_URL: z.string().url(),
   })
-  .safeParse(process.env);
+  .safeParse({
+    ...process.env,
+    SERVER_PORT: process.env.PORT ?? process.env.SERVER_PORT,
+    CLIENT_ORIGIN: process.env.CLIENT_ORIGIN ?? process.env.RENDER_EXTERNAL_URL,
+  });
 if (!env.success) {
   console.error(
     'Invalid server configuration:',
@@ -126,6 +136,10 @@ try {
       apiRouter,
       sessionMiddleware: sessions.sessionMiddleware,
       trustProxyHops: settings.TRUST_PROXY_HOPS,
+      clientDist:
+        settings.SERVE_CLIENT === 'true'
+          ? resolve('apps/client/dist')
+          : undefined,
     }),
   );
   io = new Server(server, {

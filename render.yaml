@@ -1,0 +1,39 @@
+services:
+  - type: keyvalue
+    name: it4409-sessions
+    region: singapore
+    plan: free
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+
+  - type: web
+    name: online-examination-it4409
+    runtime: node
+    region: singapore
+    plan: free
+    branch: dev-deploy
+    buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm build
+    startCommand: node apps/server/dist/apps/server/src/index.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: SKIP_INSTALL_DEPS
+        value: 'true'
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: prod
+      - key: SERVE_CLIENT
+        value: 'true'
+      - key: COOKIE_SECURE
+        value: 'true'
+      - key: TRUST_PROXY_HOPS
+        value: '1'
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: it4409-sessions
+          property: connectionString
