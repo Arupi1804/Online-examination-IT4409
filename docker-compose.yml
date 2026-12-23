@@ -11,6 +11,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       SESSION_SECRET: ${SESSION_SECRET:-local-only-replace-before-deployment}
       APP_ENV: ${APP_ENV:-dev}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
     ports:

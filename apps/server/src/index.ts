@@ -21,6 +21,7 @@ import {
   PrismaAuthRepository,
 } from './modules/auth/index.js';
 import { mountRealtime } from './modules/realtime/index.js';
+import { bootstrapAdmin, createAdminRouter } from './modules/admin/index.js';
 import { createQuestionsRouter } from './modules/questions/controllers/questions.controller.js';
 import { createExamsRouter } from './modules/exams/controllers/exams.controller.js';
 import { createAttemptsRouter } from './modules/attempts/controllers/attempts.controller.js';
@@ -85,6 +86,11 @@ async function shutdown() {
 }
 try {
   await Promise.all([prisma.$connect(), redis.connect()]);
+  await bootstrapAdmin(
+    prisma,
+    process.env.ADMIN_EMAIL,
+    process.env.ADMIN_PASSWORD,
+  );
   const sessions = new AuthSessions({
     store: new AuthSessionStore(redis, `oe:${settings.APP_ENV}:v1`),
     secret: settings.SESSION_SECRET,
@@ -99,6 +105,7 @@ try {
       .digest('hex'),
   });
   const apiRouter = Router();
+  apiRouter.use('/admin', createAdminRouter(prisma, sessions));
   apiRouter.use(
     '/questions',
     createQuestionsRouter(prisma, sessions.requireRoles('TEACHER')),

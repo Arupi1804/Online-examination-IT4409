@@ -201,6 +201,16 @@ export class AuthSessions {
     if (previous && previous.sid !== oldSid) this.revoke(previous.sid, true);
   }
 
+  async revokeUser(userId: string) {
+    const store = this.sessionStore;
+    const sid = await store.redis.get(store.activeKey(userId));
+    if (!sid) return;
+    await new Promise<void>((resolve, reject) =>
+      store.destroy(sid, (error) => (error ? reject(error) : resolve())),
+    );
+    this.revoke(sid, false);
+  }
+
   async logout(req: Request, res: Response): Promise<void> {
     const sid = req.sessionID;
     await new Promise<void>((resolve, reject) =>

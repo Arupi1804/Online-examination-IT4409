@@ -84,7 +84,9 @@ export async function createAuthRouter(options: {
         );
       }
       await store.resetLoginFailures(accountKey, failures);
-      await sessions.establish(req, user);
+      await repository.withCurrentCredentials(user, () =>
+        sessions.establish(req, user),
+      );
       res.json({
         data: AuthUser.parse(user),
       });

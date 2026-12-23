@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   CircleAlert,
@@ -272,55 +272,25 @@ function AuthForm({
   );
 }
 
-function SignedInPanel() {
-  const { user, logout } = useAuth();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function handleLogout() {
-    setBusy(true);
-    try {
-      await logout();
-    } catch (reason) {
-      setError(getAuthErrorMessage(reason));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="space-y-5">
-      <CircleCheck className="size-10 text-success" aria-hidden="true" />
-      <h1 className="text-3xl font-semibold tracking-tight">
-        Đăng nhập thành công
-      </h1>
-      <p className="leading-7 text-muted-foreground">
-        Xin chào, <strong className="text-foreground">{user?.name}</strong>.
-        <br />
-        Vai trò: {user?.role === 'TEACHER' ? 'Giáo viên' : 'Quản trị viên'}.
-      </p>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <Button variant="outline" onClick={handleLogout} disabled={busy}>
-        {busy ? 'Đang đăng xuất...' : 'Đăng xuất'}
-      </Button>
-    </div>
-  );
-}
-
 export default function LoginPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const mode: AuthMode =
     searchParams.get('mode') === 'register' ? 'register' : 'login';
   const [registeredEmail, setRegisteredEmail] = useState('');
-  const [notice, setNotice] = useState('');
-  const { user } = useAuth();
+  const location = useLocation();
+  const [notice, setNotice] = useState(
+    location.state?.passwordChanged
+      ? 'Đã đổi mật khẩu. Hãy đăng nhập lại bằng mật khẩu mới.'
+      : '',
+  );
+  const { user, checking } = useAuth();
   useEffect(() => {
     document.title = `${mode === 'register' ? 'Đăng ký' : 'Đăng nhập'} | Online Examination`;
   }, [mode]);
+  if (checking && user) return <p>Đang kiểm tra phiên đăng nhập…</p>;
   if (user?.role === 'STUDENT') return <Navigate to="/join" replace />;
   if (user?.role === 'TEACHER') return <Navigate to="/teacher" replace />;
+  if (user?.role === 'ADMIN') return <Navigate to="/admin" replace />;
   function switchMode() {
     setNotice('');
     setSearchParams(mode === 'login' ? { mode: 'register' } : {});
@@ -332,18 +302,14 @@ export default function LoginPage() {
   }
   return (
     <AuthLayout>
-      {user ? (
-        <SignedInPanel />
-      ) : (
-        <AuthForm
-          key={mode}
-          mode={mode}
-          initialEmail={registeredEmail}
-          notice={mode === 'login' ? notice : ''}
-          onSwitch={switchMode}
-          onRegistered={registered}
-        />
-      )}
+      <AuthForm
+        key={mode}
+        mode={mode}
+        initialEmail={registeredEmail}
+        notice={mode === 'login' ? notice : ''}
+        onSwitch={switchMode}
+        onRegistered={registered}
+      />
     </AuthLayout>
   );
 }

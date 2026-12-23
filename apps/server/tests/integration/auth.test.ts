@@ -42,6 +42,7 @@ describe.skipIf(!redisUrl)('Auth HTTP + real Redis + Socket.IO', () => {
   });
   const users = new Map<string, AuthUser & { passwordHash: string }>();
   const repository: AuthRepository = {
+    withCurrentCredentials: (_user, establish) => establish(),
     findByEmail: async (email) => users.get(email) ?? null,
     findById: async (id) => {
       const user = [...users.values()].find((user) => user.id === id);
@@ -621,6 +622,20 @@ describe.skipIf(!redisUrl)('Auth HTTP + real Redis + Socket.IO', () => {
     await new Promise<void>((resolve) =>
       socket.once('disconnect', () => resolve()),
     );
+    expect(socket.connected).toBe(false);
+  });
+
+  it('revokes HTTP and Socket.IO access when an admin changes the user role', async () => {
+    const agent = request.agent(app);
+    await register(agent);
+    const signedIn = await login(agent);
+    const socket = await socketFor(cookie(signedIn));
+    const disconnected = new Promise<void>((resolve) =>
+      socket.once('disconnect', () => resolve()),
+    );
+    await sessions.revokeUser(signedIn.body.data.id);
+    await disconnected;
+    await agent.get('/api/v1/auth/me').expect(401);
     expect(socket.connected).toBe(false);
   });
 

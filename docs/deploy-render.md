@@ -59,28 +59,15 @@ Tên thực tế có thể có hậu tố. Không tạo thêm Render Postgres ha
 - Để trống cấu hình bổ sung cho `CLIENT_ORIGIN`, `VITE_API_URL` và `VITE_REALTIME_URL` khi dùng tên miền mặc định. Không nhập địa chỉ localhost lên Render. Nếu dùng tên miền riêng, đặt `CLIENT_ORIGIN` bằng địa chỉ HTTPS của tên miền đó và truy cập nhất quán qua địa chỉ này.
 - Trên máy cá nhân, tiếp tục dùng `pnpm dev` hoặc Docker Compose như trước. Không cần thay đổi `.env` local.
 
-## 4. Tạo tài khoản giáo viên đầu tiên
+## 4. Khởi tạo Admin và cấp quyền giáo viên
 
-Trang `/login` có chức năng đăng ký. Mọi tài khoản đăng ký công khai đều có vai trò `STUDENT`. Đăng ký một tài khoản của bạn, xác nhận có thể đăng nhập rồi đăng xuất. Trong **Neon → SQL Editor**, thay email mẫu bằng email vừa đăng ký viết thường.
+Nếu website đã chạy, chỉ cần deploy phiên bản có trang Admin lên Web Service hiện tại. Giữ nguyên Neon và Key Value. Không chạy lại SQL, không tạo Blueprint mới.
 
-```sql
-SELECT id, email, name, role
-FROM users
-WHERE email = 'gv@example.com';
-```
-
-Kiểm tra đúng người, lấy `id` từ kết quả và thay cả UUID lẫn email mẫu trong câu lệnh dưới. Chỉ cấp quyền cho tài khoản bạn đã xác nhận.
-
-```sql
-UPDATE users
-SET role = 'TEACHER'
-WHERE id = '00000000-0000-0000-0000-000000000000'
-  AND email = 'gv@example.com'
-  AND role = 'STUDENT'
-RETURNING id, email, role;
-```
-
-Kết quả cần có đúng một dòng với role `TEACHER`. Đăng nhập lại và mở `/teacher`. Đăng ký tài khoản thứ hai ở cửa sổ ẩn danh để làm thí sinh. Không chạy seed demo của môi trường dev trên database công khai.
+1. Mở **Web Service → Environment** trên Render. Thêm `ADMIN_EMAIL` là email của bạn chưa có trong bảng người dùng và `ADMIN_PASSWORD` là mật khẩu riêng từ 8 đến 72 ký tự. Lưu biến và deploy. Nếu chạy local, khai báo hai biến trong `.env` ở gốc rồi khởi động lại backend. Giữ bí mật các giá trị này, không dùng tiền tố `VITE_`.
+2. Khi khởi động, nếu chưa có quản trị viên và email còn trống, backend tạo tài khoản `ADMIN`. Dòng log `Initial admin created` xác nhận thành công. Nếu thấy `ADMIN_EMAIL already in use`, hãy chọn email khác. Nếu bỏ trống cả hai biến, ứng dụng vẫn chạy và bỏ qua bước này.
+3. Đăng nhập tại `/login` bằng thông tin vừa đặt. Hệ thống đưa bạn tới `/admin`. Sau khi xác nhận đăng nhập được, xóa cả hai biến khỏi Render và lưu lại. Tài khoản vẫn nằm trên Neon. Khi đã có Admin, thay đổi biến môi trường sẽ không tạo thêm Admin hay đặt lại mật khẩu. Dùng **Đổi mật khẩu** trên trang quản trị và đăng nhập lại bằng mật khẩu mới.
+4. Chọn **Tạo giáo viên** để tạo tài khoản mới. Với tài khoản đã tự đăng ký, tìm theo tên hoặc email, kiểm tra đúng người rồi bấm **Cấp quyền giáo viên** và xác nhận. **Thu hồi quyền** đưa giáo viên về vai trò thí sinh và giữ nguyên dữ liệu đã tạo.
+5. Người được đổi quyền cần đăng nhập lại. Hệ thống chặn đổi quyền đối với quản trị viên, người có bài thi đang làm và giáo viên sở hữu kỳ thi đang chạy. Chờ kỳ thi kết thúc trước khi thay đổi. Trang đăng ký công khai chỉ tạo thí sinh.
 
 ## 5. Kiểm tra trước khi demo
 
@@ -97,7 +84,7 @@ Kết quả cần có đúng một dòng với role `TEACHER`. Đăng nhập l�
 | `Server bootstrap failed`                           | Kiểm tra kết quả SQL bước 2, database trong URL, trạng thái Key Value và log trước dòng báo lỗi. Sau khi sửa URL, lưu biến trong **Web Service → Environment** và deploy lại.           |
 | Đăng nhập lỗi 403 hoặc bị đưa về trang đăng nhập    | Mở đúng link HTTPS của Web Service. Bỏ `CLIENT_ORIGIN` tự đặt sai, kiểm tra cookie và đăng nhập lại.                                                                                    |
 | Giao diện mở được nhưng không vào phòng             | Kiểm tra Key Value, tab Network với `/socket.io/`, URL và trạng thái đăng nhập. Không đặt URL API hoặc Socket.IO trỏ về máy cá nhân.                                                    |
-| Đăng nhập vẫn là thí sinh                           | Kiểm tra câu lệnh UPDATE trả về một dòng, chọn đúng database rồi đăng xuất và đăng nhập lại.                                                                                            |
+| Đăng nhập vẫn là thí sinh                           | Kiểm tra email và vai trò trên trang Admin rồi đăng xuất và đăng nhập lại.                                                                                                              |
 | Không còn suất Key Value Free                       | Nếu workspace đã có dịch vụ khác, giữ nguyên dữ liệu của dịch vụ đó. Nhờ thành viên có suất Free trống triển khai hoặc dùng một Redis riêng và sửa cấu hình Blueprint trước khi deploy. |
 
 Tham khảo [Render Blueprint](https://render.com/docs/infrastructure-as-code), [Render Free](https://render.com/docs/free), [kết nối Neon](https://neon.com/docs/connect/connect-from-any-app) và [hạn mức Neon](https://neon.com/pricing).

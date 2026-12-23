@@ -6,6 +6,25 @@ import type { AuthRepository } from '../types.js';
 export class PrismaAuthRepository implements AuthRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
+  // Serialize session activation with role/password updates, after bcrypt verification.
+  async withCurrentCredentials(
+    user: AuthUser & { passwordHash: string },
+    establish: () => Promise<void>,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users
+        WHERE id = ${user.id}::uuid AND role = ${user.role} AND password_hash = ${user.passwordHash}
+        FOR SHARE`;
+      if (!rows.length)
+        throw new AuthError(
+          401,
+          'AUTH_INVALID_CREDENTIALS',
+          'Credentials changed',
+        );
+      await establish();
+    });
+  }
+
   async findByEmail(email: string) {
     const user = await this.prisma.user.findUnique({ where: { email } });
     return user
