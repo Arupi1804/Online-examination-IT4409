@@ -4,6 +4,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
+import { resolve } from 'node:path';
 import { config } from 'dotenv';
 import { Router, type NextFunction } from 'express';
 import { PrismaClient } from '@prisma/client';
@@ -20,6 +21,7 @@ import {
   PrismaAuthRepository,
 } from './modules/auth/index.js';
 import { mountRealtime } from './modules/realtime/index.js';
+import { bootstrapAdmin, createAdminRouter } from './modules/admin/index.js';
 import { createQuestionsRouter } from './modules/questions/controllers/questions.controller.js';
 import { createExamsRouter } from './modules/exams/controllers/exams.controller.js';
 import { createAttemptsRouter } from './modules/attempts/controllers/attempts.controller.js';
@@ -29,7 +31,12 @@ config({ path: findWorkspaceEnv(import.meta.url) ?? '.env' });
 const env = z
   .object({
     SERVER_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-    CLIENT_ORIGIN: z.string().url().default('http://localhost:5173'),
+    CLIENT_ORIGIN: z
+      .string()
+      .url()
+      .default('http://localhost:5173')
+      .transform((url) => new URL(url).origin),
+    SERVE_CLIENT: z.enum(['true', 'false']).default('false'),
     SESSION_SECRET: z.string().min(32),
     APP_ENV: z.enum(['dev', 'staging', 'prod']).default('dev'),
     COOKIE_SECURE: z.enum(['true', 'false']).default('false'),
@@ -37,7 +44,11 @@ const env = z
     DATABASE_URL: z.string().url(),
     REDIS_URL: z.string().url(),
   })
-  .safeParse(process.env);
+  .safeParse({
+    ...process.env,
+    SERVER_PORT: process.env.PORT ?? process.env.SERVER_PORT,
+    CLIENT_ORIGIN: process.env.CLIENT_ORIGIN ?? process.env.RENDER_EXTERNAL_URL,
+  });
 if (!env.success) {
   console.error(
     'Invalid server configuration:',
@@ -75,6 +86,11 @@ async function shutdown() {
 }
 try {
   await Promise.all([prisma.$connect(), redis.connect()]);
+  await bootstrapAdmin(
+    prisma,
+    process.env.ADMIN_EMAIL,
+    process.env.ADMIN_PASSWORD,
+  );
   const sessions = new AuthSessions({
     store: new AuthSessionStore(redis, `oe:${settings.APP_ENV}:v1`),
     secret: settings.SESSION_SECRET,
@@ -89,6 +105,7 @@ try {
       .digest('hex'),
   });
   const apiRouter = Router();
+  apiRouter.use('/admin', createAdminRouter(prisma, sessions));
   apiRouter.use(
     '/questions',
     createQuestionsRouter(prisma, sessions.requireRoles('TEACHER')),
@@ -126,6 +143,10 @@ try {
       apiRouter,
       sessionMiddleware: sessions.sessionMiddleware,
       trustProxyHops: settings.TRUST_PROXY_HOPS,
+      clientDist:
+        settings.SERVE_CLIENT === 'true'
+          ? resolve('apps/client/dist')
+          : undefined,
     }),
   );
   io = new Server(server, {

@@ -1,6 +1,10 @@
 import type { AuthUser } from '@online-exam/shared';
 
 export interface AuthRepository {
+  withCurrentCredentials(
+    user: AuthUser & { passwordHash: string },
+    establish: () => Promise<void>,
+  ): Promise<void>;
   findByEmail(
     email: string,
   ): Promise<(AuthUser & { passwordHash: string }) | null>;
